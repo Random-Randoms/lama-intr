@@ -1,15 +1,17 @@
-use crate::{analyze::SeqData, intr::Interpreter, program::Program};
+use crate::{
+    analytics::program::AnalyticProgram, analyze::SeqData, intr::Interpreter, program::Program,
+};
 
 use anyhow::Context;
 use clap::Parser;
 
 use std::{fs::File, io::Read};
 
+mod analytics;
 mod analyze;
-mod closure;
 mod ctrl_stack;
 mod intr;
-mod opnd;
+mod lang;
 pub mod program;
 mod runtime;
 mod util;
@@ -37,7 +39,7 @@ fn main() -> anyhow::Result<()> {
     .context(format!("Couldn't read bytecode file {}", args.file))?;
     let program = Program::load(data.as_slice()).context("Couldn't load program")?;
     if args.analyze {
-        println!("{}", SeqData::from_code(&program));
+        println!("{}", SeqData::from_code(&AnalyticProgram(program)));
     } else {
         Interpreter::new(program)?
             .run()

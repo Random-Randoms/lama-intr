@@ -1,24 +1,16 @@
-use std::{ffi::CStr, fmt::Display};
+use std::ffi::CStr;
 
 use anyhow::{Context, anyhow};
 
 use crate::{
+    lang::string_pointer::StringPointer,
     program::{layout::Layout, load::Load},
-    util,
+    util::{self, catch},
 };
 
 #[derive(Clone, Copy)]
 pub struct StringTab<'a> {
     data: &'a [u8],
-}
-
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-pub struct StringPointer(usize);
-
-impl Display for StringPointer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "<0x{:05x}>", self.0)
-    }
 }
 
 impl<'a> StringTab<'a> {
@@ -27,21 +19,21 @@ impl<'a> StringTab<'a> {
     }
 
     pub fn get_string(&self, ptr: StringPointer) -> anyhow::Result<&'a str> {
-        {
-            CStr::from_bytes_until_nul(
+        catch! {{
+            Ok::<_, anyhow::Error>(CStr::from_bytes_until_nul(
                 self.data
-                    .get(ptr.0..)
+                    .get(ptr.raw()..)
                     .ok_or(anyhow!("Incorrect string pointer {ptr}"))?,
             )?
-            .to_str()
-        }
+            .to_str()?)
+        }}
         .context(anyhow!("Incorrect string tab record"))
     }
 
     pub fn get_tag_hash(&self, ptr: StringPointer) -> anyhow::Result<usize> {
         util::hash(
             self.data
-                .get(ptr.0..)
+                .get(ptr.raw()..)
                 .ok_or(anyhow!("String pointer out of range"))?
                 .split(|c| *c == 0)
                 .next()
@@ -52,7 +44,7 @@ impl<'a> StringTab<'a> {
     pub fn get_ptr(&self, ptr: StringPointer) -> anyhow::Result<usize> {
         Ok(self
             .data
-            .get(ptr.0..)
+            .get(ptr.raw()..)
             .ok_or(anyhow!("String index out of range"))?
             .as_ptr() as usize)
     }
@@ -68,7 +60,7 @@ impl<T: Load + ?Sized> LoadStringPointer for T {
             .context("Couldn't load string pointer")?
             .try_into()
             .context("String pointer negative")
-            .map(StringPointer)
+            .map(StringPointer::from_raw)
     }
 }
 

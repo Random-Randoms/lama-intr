@@ -14,9 +14,9 @@ function test() {
         echo "$loc$name$n skipped: STA unsupported in lamac"
     fi
 
-    if [[ $n == "074" ]]; then 
-        echo "$loc$name$n skipped: very long"
-    fi
+    # if [[ $n == "074" ]]; then 
+    #     echo "$loc$name$n skipped: very long"
+    # fi
 
     if [[ $n == "110" ]]; then
         echo "$loc$name$n skipped: STA unsupported in lamac"
@@ -30,7 +30,7 @@ function test() {
         echo "$loc$name$n skipped: unsopported in lamac"
     fi
 
-    if [[ -f "../$loc$name$n.lama" ]] && [[ $n != "054" ]] && [[ $n != "074" ]] && [[ $n != "110" ]] && [[ $n != "111" ]] && [[ $n != "803" ]]; then 
+    if [[ -f "../$loc$name$n.lama" ]] && [[ $n != "054" ]] && [[ $n != "110" ]] && [[ $n != "111" ]] && [[ $n != "803" ]]; then 
         echo "$loc$name$n"
 
         tmpdir=/tmp/$loc

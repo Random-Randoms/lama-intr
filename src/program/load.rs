@@ -7,8 +7,6 @@ pub trait Load {
 
     fn load_i32(&self, off: usize) -> anyhow::Result<i32>;
 
-    fn load_usize(&self, off: usize) -> anyhow::Result<usize>;
-
     fn load_u8(&self, off: usize) -> anyhow::Result<u8>;
 }
 
@@ -37,19 +35,6 @@ impl Load for [u8] {
             .as_array()
             .map(|arr| i32::from_le_bytes(*arr))
             .expect("Exactly 4 bytes slice to array"))
-    }
-
-    fn load_usize(&self, off: usize) -> anyhow::Result<usize> {
-        Ok(self
-            .get(off..off + 8)
-            .context(format!(
-                "Pointer value (at {:x}) overflows file size ({:x})",
-                off,
-                self.len()
-            ))?
-            .as_array()
-            .map(|arr| usize::from_le_bytes(*arr))
-            .expect("Exactly 8 bytes slice to array"))
     }
 
     fn load_u8(&self, off: usize) -> anyhow::Result<u8> {

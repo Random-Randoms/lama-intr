@@ -1,25 +1,26 @@
-use crate::{opnd::Opnd, program::Ip};
 use std::ops::Add;
 
 use anyhow::Context;
 
+use crate::lang::{ip::Ip, opnd::Opnd};
+
 /// # Safety
 ///
 /// Caller must ensure that ind is a correct index for closure
-pub unsafe trait Closure<'a> {
+pub unsafe trait Closure {
     unsafe fn get_ip(self) -> anyhow::Result<Ip>;
 
-    unsafe fn get(self, ind: usize) -> anyhow::Result<&'a Opnd>;
+    unsafe fn get(self, ind: usize) -> anyhow::Result<Opnd>;
 }
 
 /// # Safety
 ///
 /// Caller must ensure that ind is a correct index for closure
-pub unsafe trait ClosureMut<'a>: Closure<'a> {
-    unsafe fn get_mut(self, ind: usize) -> anyhow::Result<&'a mut Opnd>;
+pub unsafe trait ClosureMut: Closure {
+    unsafe fn set(self, ind: usize, value: Opnd) -> anyhow::Result<()>;
 }
 
-unsafe impl<'a> Closure<'a> for &'a mut Opnd {
+unsafe impl Closure for &mut Opnd {
     unsafe fn get_ip(self) -> anyhow::Result<Ip> {
         unsafe {
             Ok(*(self
@@ -29,20 +30,20 @@ unsafe impl<'a> Closure<'a> for &'a mut Opnd {
         }
     }
 
-    unsafe fn get(self, ind: usize) -> anyhow::Result<&'a Opnd> {
+    unsafe fn get(self, ind: usize) -> anyhow::Result<Opnd> {
         unsafe {
-            (self
+            Ok(*(self
                 .into_value()
                 .into_ptr()
                 .context("Closure was boxed value")?
                 .add(8 * (ind + 1)) as *const Opnd)
                 .as_ref()
-                .context("Couldn't convert pointer to ref")
+                .context("Couldn't convert pointer to ref")?)
         }
     }
 }
 
-unsafe impl<'a> Closure<'a> for &'a Opnd {
+unsafe impl Closure for &Opnd {
     unsafe fn get_ip(self) -> anyhow::Result<Ip> {
         unsafe {
             Ok(*(self
@@ -52,29 +53,30 @@ unsafe impl<'a> Closure<'a> for &'a Opnd {
         }
     }
 
-    unsafe fn get(self, ind: usize) -> anyhow::Result<&'a Opnd> {
+    unsafe fn get(self, ind: usize) -> anyhow::Result<Opnd> {
         unsafe {
-            (self
+            Ok(*(self
                 .into_value()
                 .into_ptr()
                 .context("Closure was boxed value")?
                 .add(8 * (ind + 1)) as *const Opnd)
                 .as_ref()
-                .context("Couldn't convert pointer to ref")
+                .context("Couldn't convert pointer to ref")?)
         }
     }
 }
 
-unsafe impl<'a> ClosureMut<'a> for &'a mut Opnd {
-    unsafe fn get_mut(self, ind: usize) -> anyhow::Result<&'a mut Opnd> {
+unsafe impl ClosureMut for &mut Opnd {
+    unsafe fn set(self, ind: usize, value: Opnd) -> anyhow::Result<()> {
         unsafe {
-            (self
+            *(self
                 .into_value()
                 .into_ptr()
                 .context("Closure was boxed value")?
-                .add(8 * (ind + 1)) as *mut Opnd)
+                .add(8 * (ind + 1)) as *mut isize)
                 .as_mut()
-                .context("Couldn't convert pointer to ref")
+                .context("Couldn't convert pointer to ref")? = value.raw();
+            Ok(())
         }
     }
 }

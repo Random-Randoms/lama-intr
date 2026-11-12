@@ -15,6 +15,15 @@ pub fn hash(data: &[u8]) -> anyhow::Result<usize> {
     })
 }
 
+pub fn unhash(mut data: usize) -> anyhow::Result<String> {
+    let mut vc: Vec<u8> = vec![];
+    while data > 0 {
+        vc.push(CHARS[data & 0x3F]);
+        data >>= 6;
+    }
+    Ok(String::from_utf8(vc)?)
+}
+
 macro_rules! catch {
     ($b:block) => {
         (|| $b)()

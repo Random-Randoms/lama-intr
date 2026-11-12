@@ -1,6 +1,5 @@
 use crate::program::{
     code::LoadCode,
-    insn::AnalyticInsn,
     layout::LoadLayout,
     public_tab::{LoadPublicTab, PublicTab},
     string_tab::{LoadStringTab, StringTab},
@@ -12,7 +11,7 @@ mod load;
 mod public_tab;
 mod string_tab;
 
-pub use code::{Code, Ip, insn, loc};
+pub use code::Code;
 
 pub struct Program<'a> {
     pub string_tab: StringTab<'a>,
@@ -36,20 +35,5 @@ impl<'a> Program<'a> {
             public_tab,
             entry_point,
         })
-    }
-}
-
-impl<'a> crate::analyze::insn::Code<'a, AnalyticInsn> for Program<'a> {
-    fn instructions(&'a self) -> Box<dyn Iterator<Item = AnalyticInsn> + 'a> {
-        Box::new(self.code.get_analytic_insns())
-    }
-
-    fn entry_points(&'a self) -> Box<dyn Iterator<Item = usize> + 'a> {
-        Box::new(
-            self.public_tab
-                .get_entries()
-                .filter(|entry| entry.is_function)
-                .map(|entry| entry.code_off.raw()),
-        )
     }
 }

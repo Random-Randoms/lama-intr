@@ -1,12 +1,14 @@
 use anyhow::Context;
 use log::debug;
 
-use crate::program::{
-    Ip,
-    code::LoadIp,
-    layout::Layout,
-    load::Load,
-    string_tab::{LoadStringPointer, StringPointer, StringTab},
+use crate::{
+    lang::{ip::Ip, string_pointer::StringPointer},
+    program::{
+        code::LoadIp,
+        layout::Layout,
+        load::Load,
+        string_tab::{LoadStringPointer, StringTab},
+    },
 };
 
 pub const ENTRY_SIZE: usize = 9;

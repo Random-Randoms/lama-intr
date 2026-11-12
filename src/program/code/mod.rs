@@ -1,84 +1,46 @@
-use std::{
-    fmt::Display,
-    ops::{Add, AddAssign},
-};
-
-use anyhow::{Context, anyhow, ensure};
-use insn::Insn;
-use log::debug;
+use std::iter::FusedIterator;
 
 use crate::{
-    opnd::{Opnd, Value},
+    lang::{capture_pointer::CapturePointer, insn::Insn, ip::Ip, loc::Loc},
     program::{
-        insn::{AnalyticInsn, LoadInsn},
+        code::load_insn::{LoadCapture, LoadInsn},
         layout::Layout,
         load::Load,
         string_tab::StringTab,
     },
-    util,
+    util::catch,
 };
+use anyhow::{Context, anyhow, ensure};
+use log::debug;
 
-pub mod insn;
-pub mod loc;
+mod load_insn;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Ip(usize);
+struct CaptureIter<'a> {
+    code: Code<'a>,
+    left: usize,
+    off: usize,
+}
 
-impl Ip {
-    pub fn raw(self) -> usize {
-        self.0
-    }
+impl<'a> Iterator for CaptureIter<'a> {
+    type Item = Loc;
 
-    pub fn into_opnd(self) -> Opnd {
-        Value::Ptr(self.0).into_opnd()
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        let (loc, off) = self.code.data.load_capt(self.off).ok()?;
+        self.off = off;
+        Some(loc)
     }
 }
 
-impl Display for Ip {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "[0x{:05x}]", self.0)
-    }
-}
-
-impl Add<usize> for Ip {
-    type Output = Self;
-    fn add(self, other: usize) -> Self {
-        Ip(self.0 + other)
-    }
-}
-
-impl AddAssign<usize> for Ip {
-    fn add_assign(&mut self, rhs: usize) {
-        self.0 += rhs
-    }
-}
+impl<'a> FusedIterator for CaptureIter<'a> {}
 
 #[derive(Debug)]
 pub struct Function {
     pub locals: u32,
     pub is_closure: bool,
-}
-
-struct InsnIter<'a> {
-    code: &'a Code<'a>,
-    off: usize,
-}
-
-impl<'a> Iterator for InsnIter<'a> {
-    type Item = AnalyticInsn;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let (insn, next_off) = loop {
-            let insn = self.code.get_insn_or_end(Ip(self.off)).ok()??;
-            if !matches!(insn.0, Insn::Line(_)) {
-                break insn;
-            }
-            self.off = insn.1.0;
-        };
-        let old_off = self.off;
-        self.off = next_off.0;
-        Some(AnalyticInsn::new(insn, old_off))
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -92,31 +54,37 @@ impl<'a> Code<'a> {
         Self { data, string_tab }
     }
 
+    pub fn resolve_capture_pointer(
+        &self,
+        cp: CapturePointer,
+    ) -> anyhow::Result<impl FusedIterator<Item = Loc>> {
+        catch! {{
+            let capts = self.data.load_i32(cp.raw()).context("Couldn't load number of captures")?;
+            Ok::<_, anyhow::Error>(CaptureIter { code: *self, left: capts as usize, off: cp.raw() + 4 })
+        }}.context(format!("Couldn't resolve capture pointer at {}", cp.raw()))
+    }
+
     pub fn get_insn(&self, ip: Ip) -> anyhow::Result<(Insn, Ip)> {
         self.get_insn_or_end(ip)?
-            .ok_or(anyhow!("Code area end reached at {:x}", ip.0))
+            .ok_or(anyhow!("Code area end reached at {:x}", ip.raw()))
     }
 
-    fn get_insn_or_end(&self, ip: Ip) -> anyhow::Result<Option<(Insn, Ip)>> {
+    pub fn get_insn_or_end(&self, ip: Ip) -> anyhow::Result<Option<(Insn, Ip)>> {
         Ok(self
             .data
-            .load_insn(ip.0, self.string_tab)
-            .context(format!("Couldn't load insn at {:x}", ip.0))?
-            .map(|(insn, off)| (insn, Ip(off))))
-    }
-
-    pub fn get_analytic_insns(&self) -> impl Iterator<Item = AnalyticInsn> {
-        InsnIter { off: 0, code: self }
+            .load_insn(ip.raw(), self.string_tab)
+            .context(format!("Couldn't load insn at {:x}", ip.raw()))?
+            .map(|(insn, off)| (insn, Ip::from_raw(off))))
     }
 
     pub fn get_fun(&self, ip: Ip) -> anyhow::Result<Function> {
         match self
             .data
-            .load_insn(ip.0, self.string_tab)
-            .context("Couldn't get function definition for address")?
+            .load_insn(ip.raw(), self.string_tab)
+            .context(format!("Couldn't get function definition for address {ip}"))?
             .ok_or(anyhow!(
                 "Code area end instead of function definition at {:x}",
-                ip.0
+                ip.raw()
             ))?
             .0
         {
@@ -136,13 +104,13 @@ pub trait LoadIp: Load {
 
 impl<T: Load + ?Sized> LoadIp for T {
     fn load_ip(&self, off: usize) -> anyhow::Result<Ip> {
-        util::catch! {{
+        catch! {{
             let ip = self
                 .load_i32(off)?
                 .try_into()
                 .context("Insn pointer should be non-negative")?;
-            ensure!(ip < self.len());
-            Ok::<_, anyhow::Error>(Ip(ip))
+            ensure!(ip < self.len(), "Insn pointer {ip} on offset {off} is out of range");
+            Ok::<_, anyhow::Error>(Ip::from_raw(ip))
         }}
         .context("Couldn't load instruction pointer")
     }

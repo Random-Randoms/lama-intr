@@ -20,15 +20,15 @@ fn main() {
     let src = PathBuf::from("src")
         .canonicalize()
         .expect("cannot canonicalize path");
-    let wrapper_c = src.join("runtime_wrapper.c");
-    let wrapper_o = src.join("runtime_wrapper.o");
+    let wrapper_c = src.join("runtime/wrapper.c");
+    let wrapper_o = src.join("runtime/wrapper.o");
     let runtime_o = runtime_path.join("runtime.o");
     let gc_o = runtime_path.join("gc.o");
     let printf_o = runtime_path.join("printf.o");
     let lib_path = runtime_path.join("libruntime.a");
 
     println!("cargo:rustc-link-search={}", runtime_path.to_str().unwrap());
-    println!("cargo:rustc-link-lib=runtime");
+    //println!("cargo:rustc-link-lib=runtime");
     println!("cargo:rustc-link-arg=-znostart-stop-gc");
 
     make(&runtime_path);
