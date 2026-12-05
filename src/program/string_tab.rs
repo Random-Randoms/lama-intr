@@ -1,12 +1,60 @@
-use std::ffi::CStr;
-
-use anyhow::{Context, anyhow};
+use core::{
+    error::Error,
+    ffi::{CStr, FromBytesUntilNulError},
+    fmt::Display,
+    str,
+};
 
 use crate::{
     lang::string_pointer::StringPointer,
-    program::{layout::Layout, load::Load},
-    util::{self, catch},
+    program::{
+        layout::Layout,
+        load::{Load, LoadError},
+    },
+    util::{self, HashError},
 };
+
+#[derive(Debug)]
+pub enum StringHashError {
+    PtrOutOfRange { ptr: usize, max: usize },
+    Hash(HashError),
+}
+impl Display for StringHashError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StringHashError::PtrOutOfRange { ptr, max } => {
+                write!(f, "Pointer 0x{ptr:010x} is out of range for {max} bytes")
+            }
+            StringHashError::Hash(e) => write!(f, "Couldn't hash string\n{e}"),
+        }
+    }
+}
+impl Error for StringHashError {}
+
+#[derive(Debug)]
+pub enum GetStringError {
+    BadPtr(StringPointer),
+    FromBytes(FromBytesUntilNulError),
+    BadString(str::Utf8Error),
+}
+impl Display for GetStringError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GetStringError::BadPtr(sp) => write!(f, "Pointer {sp} is out of range"),
+            GetStringError::FromBytes(e) => write!(f, "Couldn't get string from string tab\n{e}"),
+            GetStringError::BadString(e) => write!(f, "Couldn't convert string\n{e}"),
+        }
+    }
+}
+impl Error for GetStringError {}
+
+#[derive(Debug)]
+pub struct GetPtrError(StringPointer);
+impl Display for GetPtrError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "String pointer {} out of range", self.0)
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct StringTab<'a> {
@@ -18,60 +66,79 @@ impl<'a> StringTab<'a> {
         Self { data }
     }
 
-    pub fn get_string(&self, ptr: StringPointer) -> anyhow::Result<&'a str> {
-        catch! {{
-            Ok::<_, anyhow::Error>(CStr::from_bytes_until_nul(
-                self.data
-                    .get(ptr.raw()..)
-                    .ok_or(anyhow!("Incorrect string pointer {ptr}"))?,
-            )?
-            .to_str()?)
-        }}
-        .context(anyhow!("Incorrect string tab record"))
+    pub fn get_string(&self, ptr: StringPointer) -> Result<&'a str, GetStringError> {
+        CStr::from_bytes_until_nul(
+            self.data
+                .get(ptr.raw()..)
+                .ok_or_else(|| GetStringError::BadPtr(ptr))?,
+        )
+        .map_err(|e| GetStringError::FromBytes(e))?
+        .to_str()
+        .map_err(|e| GetStringError::BadString(e))
     }
 
-    pub fn get_tag_hash(&self, ptr: StringPointer) -> anyhow::Result<usize> {
+    pub fn get_tag_hash(&self, ptr: StringPointer) -> Result<usize, StringHashError> {
         util::hash(
             self.data
                 .get(ptr.raw()..)
-                .ok_or(anyhow!("String pointer out of range"))?
+                .ok_or(StringHashError::PtrOutOfRange {
+                    ptr: ptr.raw(),
+                    max: self.data.len(),
+                })?
                 .split(|c| *c == 0)
                 .next()
                 .expect("should be at least one split"),
         )
+        .map_err(|e| StringHashError::Hash(e))
     }
 
-    pub fn get_ptr(&self, ptr: StringPointer) -> anyhow::Result<usize> {
+    pub fn get_ptr(&self, ptr: StringPointer) -> Result<usize, GetPtrError> {
         Ok(self
             .data
             .get(ptr.raw()..)
-            .ok_or(anyhow!("String index out of range"))?
+            .ok_or_else(|| GetPtrError(ptr))?
             .as_ptr() as usize)
     }
 }
 
+#[derive(Debug)]
+pub struct LoadStringPointerError(LoadError);
+impl Display for LoadStringPointerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Couldn't load string pointer\n{}", self.0)
+    }
+}
+
+pub type LoadStringPointerResult<T> = Result<T, LoadStringPointerError>;
+
 pub trait LoadStringPointer: Load {
-    fn load_string_pointer(&self, off: usize) -> anyhow::Result<StringPointer>;
+    fn load_string_pointer(&self, off: usize) -> LoadStringPointerResult<StringPointer>;
 }
 
 impl<T: Load + ?Sized> LoadStringPointer for T {
-    fn load_string_pointer(&self, off: usize) -> anyhow::Result<StringPointer> {
-        self.load_i32(off)
-            .context("Couldn't load string pointer")?
-            .try_into()
-            .context("String pointer negative")
-            .map(StringPointer::from_raw)
+    fn load_string_pointer(&self, off: usize) -> LoadStringPointerResult<StringPointer> {
+        Ok(StringPointer::from_raw(
+            self.load_u32(off).map_err(|e| LoadStringPointerError(e))? as usize,
+        ))
+    }
+}
+
+#[derive(Debug)]
+pub struct LoadStringTabError(LoadError);
+impl Display for LoadStringTabError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Couldn't load stirng tab pointer\n{}", self.0)
     }
 }
 
 pub trait LoadStringTab: Load {
-    fn load_string_tab<'a>(&'a self, layout: &Layout) -> anyhow::Result<StringTab<'a>>;
+    fn load_string_tab<'a>(&'a self, layout: &Layout) -> Result<StringTab<'a>, LoadStringTabError>;
 }
 
 impl<T: Load + ?Sized> LoadStringTab for T {
-    fn load_string_tab<'a>(&'a self, layout: &Layout) -> anyhow::Result<StringTab<'a>> {
+    fn load_string_tab<'a>(&'a self, layout: &Layout) -> Result<StringTab<'a>, LoadStringTabError> {
         self.subslice(layout.string_tab.off, layout.string_tab.len)
-            .context("String tab overflows file")
+            .map_err(|e| LoadStringTabError(e))
             .map(StringTab::new)
     }
 }

@@ -1,6 +1,4 @@
-use core::marker::PhantomData;
-
-use anyhow::bail;
+use core::{error::Error, fmt::Display, marker::PhantomData};
 
 use crate::{
     lang::opnd::Opnd,
@@ -9,6 +7,49 @@ use crate::{
 
 pub struct OpStack<'a> {
     rt: PhantomData<&'a mut Runtime>,
+}
+
+#[derive(Debug)]
+pub struct PushError;
+impl Display for PushError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Operand stack overflow")
+    }
+}
+impl Error for PushError {}
+
+#[derive(Debug)]
+pub struct PopError;
+impl Display for PopError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Operand stack depletion")
+    }
+}
+impl Error for PopError {}
+
+#[derive(Debug)]
+pub struct PopNError(usize);
+impl Display for PopNError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Pop of {} elements caused operand stack underflow",
+            self.0
+        )
+    }
+}
+impl Error for PopNError {}
+
+#[derive(Debug)]
+pub struct AccessError(usize, usize);
+impl Display for AccessError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Stack pointer {} out of range for depth {}",
+            self.0, self.1
+        )
+    }
 }
 
 impl<'a> OpStack<'a> {
@@ -22,53 +63,50 @@ impl<'a> OpStack<'a> {
         Self { rt: PhantomData }
     }
 
-    pub fn push(&mut self, opnd: Opnd) -> anyhow::Result<()> {
+    pub fn push(&mut self, opnd: Opnd) -> Result<(), PushError> {
         unsafe {
             if op_stack_push(opnd.raw() as i64) != 0 {
-                bail!("Operand stack overflow")
+                Err(PushError)?
             }
             Ok(())
         }
     }
 
-    pub fn pop(&mut self) -> anyhow::Result<Opnd> {
+    pub fn pop(&mut self) -> Result<Opnd, PopError> {
         unsafe {
             let ptr = op_stack_pop();
             if ptr.is_null() {
-                bail!("Operand stack depletion")
+                Err(PopError)?
             }
             Ok(Opnd::from_raw(*ptr as isize))
         }
     }
 
-    pub(super) fn pop_n(&mut self, n: usize) -> anyhow::Result<*const i64> {
+    pub(super) fn pop_n(&mut self, n: usize) -> Result<*const i64, PopNError> {
         unsafe {
             let ptr = op_stack_pop_n(n);
             if ptr.is_null() {
-                bail!("Operand stack depletion")
+                Err(PopNError(n))?
             }
             Ok(ptr.cast())
         }
     }
 
-    unsafe fn raw_get(&self, at: usize) -> anyhow::Result<*mut i64> {
+    unsafe fn raw_get(&self, at: usize) -> Result<*mut i64, AccessError> {
         unsafe {
             let ptr = op_stack_get(at);
             if ptr.is_null() {
-                bail!(
-                    "Operand stack value {at} ot of range for {} elemetns",
-                    op_stack_len()
-                )
+                Err(AccessError(at, op_stack_len()))?
             }
             Ok(ptr.cast())
         }
     }
 
-    pub fn get(&self, at: usize) -> anyhow::Result<Opnd> {
+    pub fn get(&self, at: usize) -> Result<Opnd, AccessError> {
         unsafe { Ok(Opnd::from_raw(*self.raw_get(at)? as isize)) }
     }
 
-    pub fn set(&mut self, at: usize, value: Opnd) -> anyhow::Result<()> {
+    pub fn set(&mut self, at: usize, value: Opnd) -> Result<(), AccessError> {
         unsafe {
             *self.raw_get(at)? = value.raw() as i64;
         }

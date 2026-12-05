@@ -15,6 +15,7 @@ mod lang;
 pub mod program;
 mod runtime;
 mod util;
+//mod verification;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]

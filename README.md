@@ -48,19 +48,19 @@ cargo run --release -- --file boo.bc --analyze
 This command will print
 
 ## Performance
-This interpreter is really slow (around 20 times), compared to `lamac -s` implementation.
-Measured for `Sort.lama` file from Lama performance suite, with array size=1000.
+This interpreter is around 5% slower than `lamac -s` implementation.
+Measured for `Sort.lama` file from Lama performance suite.
 ```shell
 $ cd perf
 $ bash perf.sh
 
-real    0m3.977s
-user    0m2.949s
-sys     0m0.150s
+real    4m42.613s
+user    4m29.553s
+sys     0m14.041s
 
-real    1m7.769s
-user    1m7.409s
-sys     0m0.354s
+real    4m56.147s
+user    4m22.661s
+sys     0m33.296s
 ```
 
 ## Notes

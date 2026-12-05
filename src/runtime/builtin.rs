@@ -1,16 +1,39 @@
-use core::ffi::c_int;
-
-use anyhow::Context;
+use core::{error::Error, ffi::c_int, fmt::Display};
 
 use crate::{
     lang::{
         opnd::{Opnd, Value},
         patt::{BinaryPattern, UnaryPattern},
     },
-    runtime::{Aint, Aints, Cstr, Obj, Objs},
+    runtime::{Aint, Aints, Cstr, Obj, Objs, op_stack::PopNError},
 };
 
 use super::Runtime;
+
+#[derive(Debug)]
+pub enum BuiltinVariadicFn {
+    Sexp,
+    Array,
+    Closure,
+}
+impl Display for BuiltinVariadicFn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BuiltinVariadicFn::Sexp => write!(f, "sexp"),
+            BuiltinVariadicFn::Array => write!(f, "array"),
+            BuiltinVariadicFn::Closure => write!(f, "closure"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct BuiltinVariadicError(BuiltinVariadicFn, PopNError);
+impl Display for BuiltinVariadicError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} function call caused error\n{}", self.0, self.1)
+    }
+}
+impl Error for BuiltinVariadicError {}
 
 pub struct Builtin<'a> {
     rt: &'a mut Runtime,
@@ -25,8 +48,12 @@ impl<'a> Builtin<'a> {
         Opnd::from_raw(unsafe { Bstring((&ptr as *const usize).cast()) as isize })
     }
 
-    pub fn sexp(&mut self, nargs: u32) -> anyhow::Result<Opnd> {
-        let args = self.rt.op_stack().pop_n((nargs + 1) as usize)?;
+    pub fn sexp(&mut self, nargs: u32) -> Result<Opnd, BuiltinVariadicError> {
+        let args = self
+            .rt
+            .op_stack()
+            .pop_n((nargs + 1) as usize)
+            .map_err(|e| BuiltinVariadicError(BuiltinVariadicFn::Sexp, e))?;
         Ok(Value::Ptr(unsafe {
             Bsexp(
                 args.cast(),
@@ -36,23 +63,23 @@ impl<'a> Builtin<'a> {
         .into_opnd())
     }
 
-    pub fn array(&mut self, nargs: u32) -> anyhow::Result<Opnd> {
+    pub fn array(&mut self, nargs: u32) -> Result<Opnd, BuiltinVariadicError> {
         let args = self
             .rt
             .op_stack()
             .pop_n(nargs as usize)
-            .context("Could't pop args for .array call")?;
+            .map_err(|e| BuiltinVariadicError(BuiltinVariadicFn::Array, e))?;
         Ok(Opnd::from_raw(unsafe {
             Barray(args, Value::Int(nargs as isize).into_opnd().raw() as Aint) as isize
         }))
     }
 
-    pub fn closure(&mut self, nargs: usize) -> anyhow::Result<Opnd> {
+    pub fn closure(&mut self, nargs: usize) -> Result<Opnd, BuiltinVariadicError> {
         let args = self
             .rt
             .op_stack()
             .pop_n(nargs)
-            .context("Could't pop args for .array call")?;
+            .map_err(|e| BuiltinVariadicError(BuiltinVariadicFn::Closure, e))?;
         let nargs = Value::Int(nargs as isize).into_opnd();
         Ok(Opnd::from_raw(unsafe {
             Bclosure(args, nargs.raw() as Aint) as isize

@@ -1,7 +1,8 @@
-use anyhow::Context;
-
-use crate::program::{load::Load, public_tab};
-
+use crate::program::{
+    load::{Load, LoadError},
+    public_tab,
+};
+use core::{error::Error, fmt::Display};
 use log::debug;
 
 const INT_SIZE: usize = 0x4;
@@ -61,30 +62,40 @@ impl Layout {
     }
 }
 
+#[derive(Debug)]
+pub enum LoadLayoutError {
+    StringTabLen(LoadError),
+    GlobalAreaSize(LoadError),
+    PublicSymbols(LoadError),
+}
+impl Display for LoadLayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::StringTabLen(e) => write!(f, "Couldn't load string tab length\n{e}"),
+            Self::GlobalAreaSize(e) => write!(f, "Couldn't load global area size\n{e}"),
+            Self::PublicSymbols(e) => write!(f, "Couldn't load public symbols number\n{e}"),
+        }
+    }
+}
+impl Error for LoadLayoutError {}
 pub trait LoadLayout: Load {
-    fn load_layout(&self) -> anyhow::Result<Layout>;
+    fn load_layout(&self) -> Result<Layout, LoadLayoutError>;
 }
 
 impl<T: Load + ?Sized> LoadLayout for T {
-    fn load_layout(&self) -> anyhow::Result<Layout> {
-        let string_tab_size: usize = self
-            .load_i32(STRING_TAB_LEN_LOC)
-            .context("Couldn't load string table size")?
-            .try_into()
-            .context("String tab size is negative")?;
-        let global_area_size: usize = self
-            .load_i32(GLOBAL_AREA_SIZE_LOC)
-            .context("Couldn't load global area size")?
-            .try_into()
-            .context("Global area size is negative")?;
-        let public_symbols_num: usize = self
-            .load_i32(PUBLIC_SYMBOLS_NUM_LOC)
-            .context("Couldn't load public symbols number")?
-            .try_into()
-            .context("Public symbols number is negative")?;
+    fn load_layout(&self) -> Result<Layout, LoadLayoutError> {
+        let string_tab_len: usize =
+            self.load_u32(STRING_TAB_LEN_LOC)
+                .map_err(|e| LoadLayoutError::StringTabLen(e))? as usize;
+        let global_area_elts: usize =
+            self.load_u32(GLOBAL_AREA_SIZE_LOC)
+                .map_err(|e| LoadLayoutError::GlobalAreaSize(e))? as usize;
+        let public_symbols_num: usize =
+            self.load_u32(PUBLIC_SYMBOLS_NUM_LOC)
+                .map_err(|e| LoadLayoutError::PublicSymbols(e))? as usize;
         Ok(Layout::new(
-            string_tab_size,
-            global_area_size,
+            string_tab_len,
+            global_area_elts,
             public_symbols_num,
         ))
     }

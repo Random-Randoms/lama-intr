@@ -4,7 +4,9 @@ use crate::{
     lang::{
         binop::Binop, builtin::Builtin, insn::Insn, ip::Ip, jump_condition::JumpCondition,
         loc::Loc, patt::Pattern,
-    }, program::Program, util::unhash,
+    },
+    program::Program,
+    util::unhash,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -58,7 +60,10 @@ impl ResolvedInsn {
             Insn::String(ptr) => Ok(Some(Self::String(
                 prg.string_tab.get_string(ptr)?.to_owned(),
             ))),
-            Insn::Sexp { tag, arity } => Ok(Some(Self::Sexp { tag: unhash(tag)?, arity })),
+            Insn::Sexp { tag, arity } => Ok(Some(Self::Sexp {
+                tag: unhash(tag)?,
+                arity,
+            })),
             Insn::Ld(loc) => Ok(Some(Self::Ld(loc))),
             Insn::Lda(loc) => Ok(Some(Self::Lda(loc))),
             Insn::St(loc) => Ok(Some(Self::St(loc))),
@@ -88,7 +93,10 @@ impl ResolvedInsn {
             Insn::Drop => Ok(Some(Self::Drop)),
             Insn::Dup => Ok(Some(Self::Dup)),
             Insn::Swap => Ok(Some(Self::Swap)),
-            Insn::Tag { tag, arity } => Ok(Some(Self::Tag { tag: unhash(tag)?, arity })),
+            Insn::Tag { tag, arity } => Ok(Some(Self::Tag {
+                tag: unhash(tag)?,
+                arity,
+            })),
             Insn::Array(elts) => Ok(Some(Self::Array(elts))),
             Insn::Patt(pat) => Ok(Some(Self::Patt(pat))),
             Insn::Fail { line, col } => Ok(Some(Self::Fail { line, col })),

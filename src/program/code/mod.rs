@@ -1,19 +1,56 @@
-use std::iter::FusedIterator;
+use core::{error::Error, fmt::Display, iter::FusedIterator};
 
 use crate::{
     lang::{capture_pointer::CapturePointer, insn::Insn, ip::Ip, loc::Loc},
     program::{
-        code::load_insn::{LoadCapture, LoadInsn},
+        code::load_insn::{LoadCapture, LoadInsn, LoadInsnError, LoadInsnResult},
         layout::Layout,
-        load::Load,
+        load::{Load, LoadError},
         string_tab::StringTab,
     },
-    util::catch,
 };
-use anyhow::{Context, anyhow, ensure};
 use log::debug;
 
 mod load_insn;
+
+#[derive(Debug)]
+pub enum GetInsnError {
+    End,
+    Load(LoadInsnError),
+}
+impl Display for GetInsnError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GetInsnError::End => write!(f, "Code area end reached"),
+            GetInsnError::Load(e) => write!(f, "Couldn't load insn\n{e}"),
+        }
+    }
+}
+impl Error for GetInsnError {}
+
+#[derive(Debug)]
+pub enum GetFunError {
+    GetInsn(GetInsnError),
+    NotABegin(Ip),
+}
+impl Display for GetFunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GetFunError::GetInsn(e) => write!(f, "Couldn't get insn\n{e}"),
+            GetFunError::NotABegin(ip) => write!(f, "Address {ip} is not a function start\n"),
+        }
+    }
+}
+impl Error for GetFunError {}
+
+#[derive(Debug)]
+pub struct ResolveCapturePointerError(LoadError);
+impl Display for ResolveCapturePointerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Couldn't load captured values number\n{}", self.0)
+    }
+}
+impl Error for ResolveCapturePointerError {}
 
 struct CaptureIter<'a> {
     code: Code<'a>,
@@ -57,71 +94,94 @@ impl<'a> Code<'a> {
     pub fn resolve_capture_pointer(
         &self,
         cp: CapturePointer,
-    ) -> anyhow::Result<impl FusedIterator<Item = Loc>> {
-        catch! {{
-            let capts = self.data.load_i32(cp.raw()).context("Couldn't load number of captures")?;
-            Ok::<_, anyhow::Error>(CaptureIter { code: *self, left: capts as usize, off: cp.raw() + 4 })
-        }}.context(format!("Couldn't resolve capture pointer at {}", cp.raw()))
+    ) -> Result<impl FusedIterator<Item = Loc>, ResolveCapturePointerError> {
+        let capts = self
+            .data
+            .load_i32(cp.raw())
+            .map_err(|e| ResolveCapturePointerError(e))?;
+        Ok(CaptureIter {
+            code: *self,
+            left: capts as usize,
+            off: cp.raw() + 4,
+        })
     }
 
-    pub fn get_insn(&self, ip: Ip) -> anyhow::Result<(Insn, Ip)> {
-        self.get_insn_or_end(ip)?
-            .ok_or(anyhow!("Code area end reached at {:x}", ip.raw()))
+    pub fn get_insn(&self, ip: Ip) -> Result<(Insn, Ip), GetInsnError> {
+        self.get_insn_or_end(ip)
+            .map_err(|e| GetInsnError::Load(e))?
+            .ok_or_else(|| GetInsnError::End)
     }
 
-    pub fn get_insn_or_end(&self, ip: Ip) -> anyhow::Result<Option<(Insn, Ip)>> {
+    pub fn get_insn_or_end(&self, ip: Ip) -> LoadInsnResult<Option<(Insn, Ip)>> {
         Ok(self
             .data
-            .load_insn(ip.raw(), self.string_tab)
-            .context(format!("Couldn't load insn at {:x}", ip.raw()))?
+            .load_insn(ip.raw(), self.string_tab)?
             .map(|(insn, off)| (insn, Ip::from_raw(off))))
     }
 
-    pub fn get_fun(&self, ip: Ip) -> anyhow::Result<Function> {
-        match self
-            .data
-            .load_insn(ip.raw(), self.string_tab)
-            .context(format!("Couldn't get function definition for address {ip}"))?
-            .ok_or(anyhow!(
-                "Code area end instead of function definition at {:x}",
-                ip.raw()
-            ))?
-            .0
-        {
+    pub fn get_fun(&self, ip: Ip) -> Result<Function, GetFunError> {
+        match self.get_insn(ip).map_err(|e| GetFunError::GetInsn(e))?.0 {
             Insn::Begin {
                 args: _,
                 locals,
                 is_closure,
             } => Ok(Function { locals, is_closure }),
-            _ => Err(anyhow!("Function doesn't start ar this address")),
+            _ => Err(GetFunError::NotABegin(ip)),
         }
     }
 }
 
+#[derive(Debug)]
+pub enum LoadIpError {
+    LoadU32(LoadError),
+    IpOutOfRange { ip: usize, max: usize },
+}
+impl Display for LoadIpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LoadIpError::LoadU32(e) => write!(f, "Couldn't load ip\n{e}"),
+            LoadIpError::IpOutOfRange { ip, max } => {
+                write!(f, "Ip 0x{ip:010x} out of range for 0x{max:010x} area")
+            }
+        }
+    }
+}
+impl Error for LoadIpError {}
+type LoadIpResult<T> = Result<T, LoadIpError>;
+
 pub trait LoadIp: Load {
-    fn load_ip(&self, off: usize) -> anyhow::Result<Ip>;
+    fn load_ip(&self, off: usize) -> LoadIpResult<Ip>;
 }
 
 impl<T: Load + ?Sized> LoadIp for T {
-    fn load_ip(&self, off: usize) -> anyhow::Result<Ip> {
-        catch! {{
-            let ip = self
-                .load_i32(off)?
-                .try_into()
-                .context("Insn pointer should be non-negative")?;
-            ensure!(ip < self.len(), "Insn pointer {ip} on offset {off} is out of range");
-            Ok::<_, anyhow::Error>(Ip::from_raw(ip))
-        }}
-        .context("Couldn't load instruction pointer")
+    fn load_ip(&self, off: usize) -> LoadIpResult<Ip> {
+        let ip = self.load_u32(off).map_err(|e| LoadIpError::LoadU32(e))? as usize;
+        if ip >= self.len() {
+            Err(LoadIpError::IpOutOfRange {
+                ip,
+                max: self.len(),
+            })
+        } else {
+            Ok(Ip::from_raw(ip))
+        }
     }
 }
+
+#[derive(Debug)]
+pub struct LoadCodeError(LoadInsnError);
+impl Display for LoadCodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Couldn't load code area\n{}", self.0)
+    }
+}
+impl Error for LoadCodeError {}
 
 pub trait LoadCode: Load {
     fn load_code<'a>(
         &'a self,
         string_tab: StringTab<'a>,
         layout: &Layout,
-    ) -> anyhow::Result<Code<'a>>;
+    ) -> Result<Code<'a>, LoadCodeError>;
 }
 
 impl<T: Load + ?Sized> LoadCode for T {
@@ -129,21 +189,22 @@ impl<T: Load + ?Sized> LoadCode for T {
         &'a self,
         string_tab: StringTab<'a>,
         layout: &Layout,
-    ) -> anyhow::Result<Code<'a>> {
+    ) -> Result<Code<'a>, LoadCodeError> {
         let off = layout.code_off;
         let mut to = off;
         loop {
             let Some((insn, next_to)) = self
                 .load_insn(to, string_tab)
-                .context(format!("Malformed insn in code area at {to:x}"))?
+                .map_err(|e| LoadCodeError(e))?
             else {
                 break;
             };
             debug!("load insn {:25} at {to:#010x}", format!("{insn}"));
             to = next_to;
         }
-        self.subslice(off, to - off)
-            .context("Couldn't load code area")
-            .map(|slice| Code::new(slice, string_tab))
+        let slice = self
+            .subslice(off, to - off)
+            .expect("Already loaded all these instructions");
+        Ok(Code::new(slice, string_tab))
     }
 }

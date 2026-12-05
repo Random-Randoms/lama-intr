@@ -1,4 +1,4 @@
-use anyhow::Context;
+use core::{error::Error, fmt::Display};
 
 use crate::{lang::opnd::Opnd, runtime::Runtime};
 
@@ -20,6 +20,19 @@ pub struct GlobalArea<'a> {
     rt: &'a mut Runtime,
 }
 
+#[derive(Debug)]
+pub struct GlobalAccessError(usize, usize);
+impl Display for GlobalAccessError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Cannot get global {}: only {} globals available",
+            self.0, self.1
+        )
+    }
+}
+impl Error for GlobalAccessError {}
+
 impl<'a> GlobalArea<'a> {
     fn data(&mut self) -> &mut GlobalAreaData {
         &mut self.rt.ga_data
@@ -29,23 +42,22 @@ impl<'a> GlobalArea<'a> {
         Self { rt }
     }
 
-    pub fn get(&mut self, at: usize) -> anyhow::Result<Opnd> {
+    pub fn get(&mut self, at: usize) -> Result<Opnd, GlobalAccessError> {
         let len = self.data().0.len();
         self.data()
             .0
             .get(at)
-            .context(format!(
-                "Global index {at} is out of range for {len} globals"
-            ))
+            .ok_or_else(|| GlobalAccessError(at, len))
             .cloned()
     }
 
-    pub fn set(&mut self, at: usize, value: Opnd) -> anyhow::Result<()> {
+    pub fn set(&mut self, at: usize, value: Opnd) -> Result<(), GlobalAccessError> {
         let len = self.data().0.len();
-        *self.data().0.get_mut(at).context(format!(
-            "Global index {at} is out of range for {} globals",
-            len
-        ))? = value;
+        *self
+            .data()
+            .0
+            .get_mut(at)
+            .ok_or_else(|| GlobalAccessError(at, len))? = value;
         Ok(())
     }
 }

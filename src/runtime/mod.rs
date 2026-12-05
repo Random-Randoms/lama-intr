@@ -1,6 +1,5 @@
-use core::ffi::c_void;
+use core::{error::Error, ffi::c_void, fmt::Display};
 
-use anyhow::Context;
 use libc::c_char;
 
 use crate::runtime::{
@@ -31,6 +30,15 @@ pub struct Runtime {
     ga_data: GlobalAreaData,
 }
 
+#[derive(Debug)]
+pub struct CreateRuntimeError;
+impl Display for CreateRuntimeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Runtime already initialized")
+    }
+}
+impl Error for CreateRuntimeError {}
+
 impl Runtime {
     fn new(globals: usize) -> Self {
         unsafe {
@@ -41,10 +49,10 @@ impl Runtime {
         Self { ga_data }
     }
 
-    pub fn get(globals: usize) -> anyhow::Result<Self> {
+    pub fn get(globals: usize) -> Result<Self, CreateRuntimeError> {
         unsafe {
             #[allow(static_mut_refs)]
-            GUARD.take().context("Runtime already initialized")?;
+            GUARD.take().ok_or_else(|| CreateRuntimeError)?;
             Ok(Runtime::new(globals))
         }
     }

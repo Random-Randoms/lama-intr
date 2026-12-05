@@ -1,18 +1,40 @@
-use anyhow::anyhow;
+use core::{error::Error, fmt::Display};
 
 const CHARS: &[u8] = b"_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'";
 
 const BITS_PER_CHAR: usize = 6;
 
-pub fn hash(data: &[u8]) -> anyhow::Result<usize> {
-    data.iter().take(10).try_fold(0usize, |cum, cur| {
-        CHARS
-            .iter()
-            .enumerate()
-            .find(|(_, c)| **c == *cur)
-            .ok_or(anyhow!("Incorrect sexp tag symbol"))
-            .map(|val| (cum << BITS_PER_CHAR) | val.0)
-    })
+#[derive(Debug)]
+pub enum HashError {
+    IncorrectSymbol { byte: u8, at: usize },
+}
+impl Display for HashError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HashError::IncorrectSymbol { byte, at } => write!(
+                f,
+                "Couldn't hash stirng: incorrect symbol {byte:02x} at {at}"
+            ),
+        }
+    }
+}
+impl Error for HashError {}
+
+pub fn hash(data: &[u8]) -> Result<usize, HashError> {
+    data.iter()
+        .take(10)
+        .enumerate()
+        .try_fold(0usize, |cum, (ind, cur)| {
+            CHARS
+                .iter()
+                .enumerate()
+                .find(|(_, c)| **c == *cur)
+                .ok_or_else(|| HashError::IncorrectSymbol {
+                    byte: *cur,
+                    at: ind,
+                })
+                .map(|val| (cum << BITS_PER_CHAR) | val.0)
+        })
 }
 
 pub fn unhash(mut data: usize) -> anyhow::Result<String> {
@@ -23,11 +45,3 @@ pub fn unhash(mut data: usize) -> anyhow::Result<String> {
     }
     Ok(String::from_utf8(vc)?)
 }
-
-macro_rules! catch {
-    ($b:block) => {
-        (|| $b)()
-    };
-}
-
-pub(crate) use catch;

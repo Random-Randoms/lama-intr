@@ -4,8 +4,8 @@
 #include <stdio.h>
 
 /// Global area pointers
-void* __start_custom_data;
-void* __stop_custom_data;
+volatile void* __start_custom_data;
+volatile void* __stop_custom_data;
 
 void set_global_area(void* start, void* stop) {
     __start_custom_data = start;
@@ -15,7 +15,7 @@ void set_global_area(void* start, void* stop) {
 /// Operand stack (with Lama gc awareness)
 ///
 /// Grows backwards, because runtime implementation is aware of it
-#define MAX_OPNDS (1 << 14)
+#define MAX_OPNDS (1 << 18)
 
 static alignas(16) int64_t op_stack[MAX_OPNDS];
 

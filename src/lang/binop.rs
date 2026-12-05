@@ -1,6 +1,6 @@
-use std::fmt::Display;
+use core::{error::Error, fmt::Display};
 
-use crate::lang::opnd::{Opnd, Value};
+use crate::lang::opnd::{IntoIntError, Opnd, Value};
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub enum ArithBinop {
@@ -91,13 +91,34 @@ impl ToIsize for bool {
     }
 }
 
+#[derive(Debug)]
+pub enum BinopEvalError {
+    Lhs(IntoIntError),
+    Rhs(IntoIntError),
+}
+impl Display for BinopEvalError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BinopEvalError::Lhs(e) => write!(f, "Bad lhs\n{e}"),
+            BinopEvalError::Rhs(e) => write!(f, "Bad rhs\n{e}"),
+        }
+    }
+}
+impl Error for BinopEvalError {}
+
 impl Binop {
-    pub fn eval(&self, lhs: Opnd, rhs: Opnd) -> anyhow::Result<Opnd> {
+    pub fn eval(&self, lhs: Opnd, rhs: Opnd) -> Result<Opnd, BinopEvalError> {
         match self {
             Binop::Eq => Ok(Value::Int((lhs.raw() == rhs.raw()).to_isize()).into_opnd()),
             Binop::Arith(op) => {
-                let lhs = lhs.into_value().into_int()?;
-                let rhs = rhs.into_value().into_int()?;
+                let lhs = lhs
+                    .into_value()
+                    .into_int()
+                    .map_err(|e| BinopEvalError::Lhs(e))?;
+                let rhs = rhs
+                    .into_value()
+                    .into_int()
+                    .map_err(|e| BinopEvalError::Rhs(e))?;
                 let result = op.eval(lhs, rhs);
                 Ok(Value::Int(result).into_opnd())
             }
