@@ -5,7 +5,7 @@ use crate::lang::{
     jump_condition::JumpCondition, loc::Loc, patt::Pattern, string_pointer::StringPointer,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Insn {
     Binop(Binop),
     Const(isize),

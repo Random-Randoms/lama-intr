@@ -1,5 +1,5 @@
 use crate::{
-    analytics::program::AnalyticProgram, analyze::SeqData, intr::Interpreter, program::Program,
+    analytics::program::AnalyticProgram, analyze::SeqData, intr::Interpreter, program::Program, verification::{VerifiedIntr, verify},
 };
 
 use anyhow::Context;
@@ -15,7 +15,7 @@ mod lang;
 pub mod program;
 mod runtime;
 mod util;
-//mod verification;
+mod verification;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -25,6 +25,12 @@ struct Args {
 
     #[arg(short, long)]
     analyze: bool,
+
+    #[arg(short, long)]
+    verified: bool,
+
+    #[arg(long)]
+    verify: bool,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -42,9 +48,19 @@ fn main() -> anyhow::Result<()> {
     if args.analyze {
         println!("{}", SeqData::from_code(&AnalyticProgram(program)));
     } else {
-        Interpreter::new(program)?
-            .run()
-            .context("Running program failed")?;
+        if args.verified {
+            VerifiedIntr::new(program)?
+                .run()
+                .context("Program execution failed")?;
+        } else {
+            if args.verify {
+                verify(program).context("Program verification failed")?;
+            } else {
+                Interpreter::new(program)?
+                    .run()
+                    .context("Program execution failed")?;
+            }
+        }
     }
 
     Ok(())

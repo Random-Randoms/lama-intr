@@ -62,29 +62,45 @@ int64_t* op_stack_get(size_t at) {
     return OSTOP + at + 1;
 }
 
+uint8_t op_stack_ensure_depth(size_t d) {
+    if (OSTOP - d < OSBOT - MAX_OPNDS) {
+        return 0;
+    }
+    return 1;
+}
+
+int64_t* unchecked_op_stack_get(size_t at) {
+    return OSTOP + at + 1;
+}
+
 size_t op_stack_push(int64_t value) {
-    //printf("stack push\n");
     if (OSTOP + 1 == op_stack) {
         return 1;
     }
     *OSTOP = value;
     __gc_stack_top -= sizeof(int64_t);
-    dump();
     return 0;
 }
 
+void unchecked_op_stack_push(int64_t value) {
+    *OSTOP = value;
+    __gc_stack_top -= sizeof(int64_t);
+}
+
 int64_t* op_stack_pop() {
-    //printf("stack pop\n");
     if (OSTOP + 1 == OSBOT) {
         return 0;
     }
     __gc_stack_top += sizeof(int64_t);
-    dump();
+    return OSTOP;
+}
+
+int64_t* unchecked_op_stack_pop() {
+    __gc_stack_top += sizeof(int64_t);
     return OSTOP;
 }
 
 int64_t* op_stack_pop_n(size_t n) {
-    //printf("stack pop %d\n", n);
     if (OSTOP + n > OSBOT) {
         return 0;
     }
@@ -93,7 +109,15 @@ int64_t* op_stack_pop_n(size_t n) {
         swap(l++, r--);
     }
     __gc_stack_top += sizeof(int64_t) * n;
-    dump();
+    return OSTOP - n + 1;
+}
+
+int64_t* unchecked_op_stack_pop_n(size_t n) {
+    int64_t* l = OSTOP + 1, *r = OSTOP + n;
+    while (l < r) {
+        swap(l++, r--);
+    }
+    __gc_stack_top += sizeof(int64_t) * n;
     return OSTOP - n + 1;
 }
 

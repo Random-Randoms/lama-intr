@@ -1,7 +1,4 @@
-use core::{
-    error::Error,
-    fmt::Display,
-};
+use core::{error::Error, fmt::Display};
 
 use crate::program::{
     code::{LoadCode, LoadCodeError},
@@ -40,6 +37,7 @@ impl Display for LoadProgramError {
 }
 impl Error for LoadProgramError {}
 
+#[derive(Clone, Copy)]
 pub struct Program<'a> {
     pub string_tab: StringTab<'a>,
     pub global_area_elts: usize,
@@ -52,19 +50,19 @@ impl<'a> Program<'a> {
     pub fn load(data: &'a [u8]) -> Result<Self, LoadProgramError> {
         let layout = data
             .load_layout()
-            .map_err(|e| LoadProgramError::Layout(e))?;
+            .map_err(LoadProgramError::Layout)?;
         let string_tab: StringTab<'a> = data
             .load_string_tab(&layout)
-            .map_err(|e| LoadProgramError::StringTab(e))?;
+            .map_err(LoadProgramError::StringTab)?;
         let code = data
             .load_code(string_tab, &layout)
-            .map_err(|e| LoadProgramError::Code(e))?;
+            .map_err(LoadProgramError::Code)?;
         let public_tab = data
             .load_public_tab(&layout)
-            .map_err(|e| LoadProgramError::PublicTab(e))?;
+            .map_err(LoadProgramError::PublicTab)?;
         let entry_point = public_tab
             .get_entry_point(string_tab)
-            .map_err(|e| LoadProgramError::EntryPoint(e))?;
+            .map_err(LoadProgramError::EntryPoint)?;
         Ok(Self {
             string_tab,
             global_area_elts: layout.global_area_elts,

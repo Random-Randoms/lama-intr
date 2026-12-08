@@ -34,6 +34,7 @@ fn main() {
     make(&runtime_path);
 
     if !std::process::Command::new("gcc")
+        .arg("-O3")
         .arg("-c")
         .arg(wrapper_c)
         .arg("-o")

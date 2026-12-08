@@ -21,7 +21,7 @@ pub struct GlobalArea<'a> {
 }
 
 #[derive(Debug)]
-pub struct GlobalAccessError(usize, usize);
+pub struct GlobalAccessError(pub usize, pub usize);
 impl Display for GlobalAccessError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -47,8 +47,12 @@ impl<'a> GlobalArea<'a> {
         self.data()
             .0
             .get(at)
-            .ok_or_else(|| GlobalAccessError(at, len))
+            .ok_or(GlobalAccessError(at, len))
             .cloned()
+    }
+
+    pub unsafe fn get_unchecked(&mut self, at: usize) -> Opnd {
+        unsafe { *self.data().0.get_unchecked(at) }
     }
 
     pub fn set(&mut self, at: usize, value: Opnd) -> Result<(), GlobalAccessError> {
@@ -57,8 +61,12 @@ impl<'a> GlobalArea<'a> {
             .data()
             .0
             .get_mut(at)
-            .ok_or_else(|| GlobalAccessError(at, len))? = value;
+            .ok_or(GlobalAccessError(at, len))? = value;
         Ok(())
+    }
+
+    pub unsafe fn set_unchecked(&mut self, at: usize, value: Opnd) {
+        unsafe { *self.data().0.get_unchecked_mut(at) = value }
     }
 }
 

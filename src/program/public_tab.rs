@@ -1,8 +1,5 @@
+use core::{error::Error, fmt::Display};
 use log::debug;
-use core::{
-    error::Error,
-    fmt::Display,
-};
 
 use crate::{
     lang::{ip::Ip, string_pointer::StringPointer},
@@ -34,6 +31,7 @@ impl Display for GetEntryPointError {
 }
 impl Error for GetEntryPointError {}
 
+#[derive(Clone, Copy)]
 pub struct Entry {
     pub name_off: StringPointer,
     pub code_off: Ip,
@@ -92,10 +90,10 @@ impl<'a> PublicTab<'a> {
             let entry = self
                 .data
                 .load_entry(cur)
-                .map_err(|e| GetEntryPointError::LoadEntry(e))?;
+                .map_err(GetEntryPointError::LoadEntry)?;
             let name = string_tab
                 .get_string(entry.name_off)
-                .map_err(|e| GetEntryPointError::LoadName(e))?;
+                .map_err(GetEntryPointError::LoadName)?;
             debug!("Entry: {name} at {}", entry.code_off);
             if name == ENTRY_POINT_NAME {
                 break Ok(entry);
@@ -133,11 +131,11 @@ impl<T: Load + ?Sized> LoadEntry for T {
         Ok(Entry {
             name_off: self
                 .load_string_pointer(off)
-                .map_err(|e| LoadEntryError::StringPointer(e))?,
-            code_off: self.load_ip(off + 4).map_err(|e| LoadEntryError::Ip(e))?,
+                .map_err(LoadEntryError::StringPointer)?,
+            code_off: self.load_ip(off + 4).map_err(LoadEntryError::Ip)?,
             is_function: self
                 .load_u8(off + 8)
-                .map_err(|e| LoadEntryError::IsFunction(e))?
+                .map_err(LoadEntryError::IsFunction)?
                 == 0,
         })
     }
@@ -160,7 +158,7 @@ impl<T: Load + ?Sized> LoadPublicTab for T {
     fn load_public_tab<'a>(&'a self, layout: &Layout) -> Result<PublicTab<'a>, LoadPublicTabError> {
         Ok(PublicTab::new(
             self.subslice(layout.public_tab.off, layout.public_tab.len)
-                .map_err(|e| LoadPublicTabError(e))?,
+                .map_err(LoadPublicTabError)?,
         ))
     }
 }

@@ -86,13 +86,13 @@ impl<T: Load + ?Sized> LoadLayout for T {
     fn load_layout(&self) -> Result<Layout, LoadLayoutError> {
         let string_tab_len: usize =
             self.load_u32(STRING_TAB_LEN_LOC)
-                .map_err(|e| LoadLayoutError::StringTabLen(e))? as usize;
+                .map_err(LoadLayoutError::StringTabLen)? as usize;
         let global_area_elts: usize =
             self.load_u32(GLOBAL_AREA_SIZE_LOC)
-                .map_err(|e| LoadLayoutError::GlobalAreaSize(e))? as usize;
+                .map_err(LoadLayoutError::GlobalAreaSize)? as usize;
         let public_symbols_num: usize =
             self.load_u32(PUBLIC_SYMBOLS_NUM_LOC)
-                .map_err(|e| LoadLayoutError::PublicSymbols(e))? as usize;
+                .map_err(LoadLayoutError::PublicSymbols)? as usize;
         Ok(Layout::new(
             string_tab_len,
             global_area_elts,

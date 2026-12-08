@@ -70,11 +70,11 @@ impl<'a> StringTab<'a> {
         CStr::from_bytes_until_nul(
             self.data
                 .get(ptr.raw()..)
-                .ok_or_else(|| GetStringError::BadPtr(ptr))?,
+                .ok_or(GetStringError::BadPtr(ptr))?,
         )
-        .map_err(|e| GetStringError::FromBytes(e))?
+        .map_err(GetStringError::FromBytes)?
         .to_str()
-        .map_err(|e| GetStringError::BadString(e))
+        .map_err(GetStringError::BadString)
     }
 
     pub fn get_tag_hash(&self, ptr: StringPointer) -> Result<usize, StringHashError> {
@@ -89,15 +89,31 @@ impl<'a> StringTab<'a> {
                 .next()
                 .expect("should be at least one split"),
         )
-        .map_err(|e| StringHashError::Hash(e))
+        .map_err(StringHashError::Hash)
+    }
+
+    pub unsafe fn get_tag_hash_unchecked(&self, ptr: StringPointer) -> usize {
+        unsafe {
+            util::hash_unchecked(
+                self.data
+                    .get_unchecked(ptr.raw()..)
+                    .split(|c| *c == 0)
+                    .next()
+                    .unwrap_unchecked(),
+            )
+        }
     }
 
     pub fn get_ptr(&self, ptr: StringPointer) -> Result<usize, GetPtrError> {
         Ok(self
             .data
             .get(ptr.raw()..)
-            .ok_or_else(|| GetPtrError(ptr))?
+            .ok_or(GetPtrError(ptr))?
             .as_ptr() as usize)
+    }
+
+    pub fn get_ptr_unchecked(&self, ptr: StringPointer) -> usize {
+        unsafe { self.data.get_unchecked(ptr.raw()..) }.as_ptr() as usize
     }
 }
 
@@ -113,13 +129,19 @@ pub type LoadStringPointerResult<T> = Result<T, LoadStringPointerError>;
 
 pub trait LoadStringPointer: Load {
     fn load_string_pointer(&self, off: usize) -> LoadStringPointerResult<StringPointer>;
+
+    unsafe fn load_string_pointer_unchecked(&self, off: usize) -> StringPointer;
 }
 
 impl<T: Load + ?Sized> LoadStringPointer for T {
     fn load_string_pointer(&self, off: usize) -> LoadStringPointerResult<StringPointer> {
         Ok(StringPointer::from_raw(
-            self.load_u32(off).map_err(|e| LoadStringPointerError(e))? as usize,
+            self.load_u32(off).map_err(LoadStringPointerError)? as usize,
         ))
+    }
+
+    unsafe fn load_string_pointer_unchecked(&self, off: usize) -> StringPointer {
+        StringPointer::from_raw(unsafe { self.load_u32_unchecked(off) as usize })
     }
 }
 
@@ -138,7 +160,7 @@ pub trait LoadStringTab: Load {
 impl<T: Load + ?Sized> LoadStringTab for T {
     fn load_string_tab<'a>(&'a self, layout: &Layout) -> Result<StringTab<'a>, LoadStringTabError> {
         self.subslice(layout.string_tab.off, layout.string_tab.len)
-            .map_err(|e| LoadStringTabError(e))
+            .map_err(LoadStringTabError)
             .map(StringTab::new)
     }
 }

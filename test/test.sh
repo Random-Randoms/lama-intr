@@ -7,6 +7,8 @@ function test() {
     name=$2
     nn=$3
     width=$4
+    shift 4
+    args=$@
 
     n=$(printf "%0${width}d" $nn)
 
@@ -57,7 +59,7 @@ function test() {
         rm $raw_bc
 
         # run bytecode
-        cat $input | $exe --file $bc > $actual
+        cat $input | $exe --file $bc $@ > $actual
 
         # diff 
 
@@ -66,10 +68,10 @@ function test() {
 }
 
 for n in {1..112}; do
-    test Lama/regression/ test $n 3
+    test Lama/regression/ test $n 3 $@
 done
 for n in {801..803}; do
-    test Lama/regression/ test $n 3
+    test Lama/regression/ test $n 3 $@
 done
 # for n in {1..999}; do
 #     test Lama/regression_long/deep-expressions/ generated $n 5

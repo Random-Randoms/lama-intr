@@ -119,13 +119,13 @@ impl<'a> Interpreter<'a> {
         let main = program
             .code
             .get_fun(ip)
-            .map_err(|e| CreateIntrError::GetEntryPoint(e))?;
+            .map_err(CreateIntrError::GetEntryPoint)?;
         let mut ctrl_stack = Stack::new(1 << 15);
         let mut rt =
-            Runtime::get(program.global_area_elts).map_err(|e| CreateIntrError::GetRuntime(e))?;
+            Runtime::get(program.global_area_elts).map_err(CreateIntrError::GetRuntime)?;
         ctrl_stack
             .push_frame(&mut rt, None, main.locals as usize, 0, ip)
-            .map_err(|e| CreateIntrError::PushEntryFrame(e))?;
+            .map_err(CreateIntrError::PushEntryFrame)?;
         Ok(Self {
             ip,
             ctrl_stack,
@@ -141,11 +141,10 @@ impl<'a> Interpreter<'a> {
                 .program
                 .code
                 .get_insn(self.ip)
-                .map_err(|e| IntrError::GetInsn(e))?
-                .clone();
+                .map_err(IntrError::GetInsn)?;
             debug!("Execute {insn}");
             let next_ip = self
-                .execute(insn.clone(), next)
+                .execute(insn, next)
                 .map_err(|e| IntrError::Execute { insn, ip, err: e })?;
             match next_ip {
                 Some(ip) => {
@@ -160,7 +159,7 @@ impl<'a> Interpreter<'a> {
 
     fn execute(&mut self, insn: Insn, next: Ip) -> Result<Option<Ip>, ExecutionError> {
         let mut next_ip = Some(next);
-        match insn.clone() {
+        match insn {
             Insn::Const(val) => {
                 self.push(Value::Int(val).into_opnd())?;
             }
@@ -183,7 +182,7 @@ impl<'a> Interpreter<'a> {
                 let lhs = self.pop()?;
                 self.push(
                     op.eval(lhs, rhs)
-                        .map_err(|e| ExecutionError::BinopEval(e))?,
+                        .map_err(ExecutionError::BinopEval)?,
                 )?;
             }
             Insn::String(ptr) => {
@@ -191,7 +190,7 @@ impl<'a> Interpreter<'a> {
                     self.program
                         .string_tab
                         .get_ptr(ptr)
-                        .map_err(|e| ExecutionError::GetStringPtr(e))?,
+                        .map_err(ExecutionError::GetStringPtr)?,
                 );
                 self.push(opnd)?;
             }
@@ -201,7 +200,7 @@ impl<'a> Interpreter<'a> {
                     .rt
                     .builtin()
                     .sexp(arity)
-                    .map_err(|e| ExecutionError::Builtin(e))?;
+                    .map_err(ExecutionError::Builtin)?;
                 self.push(opnd)?;
             }
             Insn::Elem => {
@@ -233,7 +232,7 @@ impl<'a> Interpreter<'a> {
             }
             Insn::Cjmp(ip, cond) => {
                 let val = self.pop()?;
-                if cond.eval(val).map_err(|e| ExecutionError::CondEval(e))? {
+                if cond.eval(val).map_err(ExecutionError::CondEval)? {
                     next_ip = Some(ip);
                 }
             }
@@ -243,14 +242,14 @@ impl<'a> Interpreter<'a> {
                 self.program
                     .code
                     .resolve_capture_pointer(cp)
-                    .map_err(|e| ExecutionError::CapturePointer(e))?
+                    .map_err(ExecutionError::CapturePointer)?
                     .map(|capt| {
                         let mut cf = self
                             .ctrl_stack
                             .cur_frame(&mut self.rt)
-                            .map_err(|e| ExecutionError::FrameAccess(e))?;
+                            .map_err(ExecutionError::FrameAccess)?;
                         let arg = cf.get(capt).map_err(|e| ExecutionError::Access(capt, e))?;
-                        cf.push(arg).map_err(|e| ExecutionError::StackPush(e))?;
+                        cf.push(arg).map_err(ExecutionError::StackPush)?;
                         nargs += 1;
                         Ok(())
                     })
@@ -259,18 +258,18 @@ impl<'a> Interpreter<'a> {
                     .rt
                     .builtin()
                     .closure(nargs)
-                    .map_err(|e| ExecutionError::Builtin(e))?;
+                    .map_err(ExecutionError::Builtin)?;
                 self.push(res)?;
             }
             Insn::Callc(args) => {
                 let closure = self
                     .cur_frame()?
                     .get_closure_val(args as usize)
-                    .map_err(|e| ExecutionError::GetClosureVal(e))?;
+                    .map_err(ExecutionError::GetClosureVal)?;
                 let ip = unsafe {
                     closure
                         .get_ip()
-                        .map_err(|e| ExecutionError::GetClosureIp(e))?
+                        .map_err(ExecutionError::GetClosureIp)?
                 };
                 let ret = next_ip.expect("Is some before insn execuion");
                 let locals = self
@@ -281,7 +280,7 @@ impl<'a> Interpreter<'a> {
                     .locals as usize;
                 self.ctrl_stack
                     .push_frame(&mut self.rt, Some(closure), locals, args as usize, ret)
-                    .map_err(|e| ExecutionError::FramePush(e))?;
+                    .map_err(ExecutionError::FramePush)?;
                 next_ip = Some(ip);
             }
             Insn::Call(ip, args) => {
@@ -294,7 +293,7 @@ impl<'a> Interpreter<'a> {
                     .locals as usize;
                 self.ctrl_stack
                     .push_frame(&mut self.rt, None, locals, args as usize, ret)
-                    .map_err(|e| ExecutionError::FramePush(e))?;
+                    .map_err(ExecutionError::FramePush)?;
                 next_ip = Some(ip);
             }
             Insn::CallBuiltin(builtin) => match builtin {
@@ -322,7 +321,7 @@ impl<'a> Interpreter<'a> {
                         .rt
                         .builtin()
                         .array(nargs)
-                        .map_err(|e| ExecutionError::Builtin(e))?;
+                        .map_err(ExecutionError::Builtin)?;
                     self.push(res)?;
                 }
             },
@@ -330,7 +329,7 @@ impl<'a> Interpreter<'a> {
                 let ret = self
                     .ctrl_stack
                     .pop_frame(&mut self.rt)
-                    .map_err(|e| ExecutionError::FramePop(e))?;
+                    .map_err(ExecutionError::FramePop)?;
                 next_ip = ret;
             }
             Insn::Tag { tag, arity } => {
@@ -370,19 +369,19 @@ impl<'a> Interpreter<'a> {
     fn cur_frame<'b>(&'b mut self) -> Result<CurFrame<'b>, ExecutionError> {
         self.ctrl_stack
             .cur_frame(&mut self.rt)
-            .map_err(|e| ExecutionError::FrameAccess(e))
+            .map_err(ExecutionError::FrameAccess)
     }
 
     fn push(&mut self, value: Opnd) -> Result<(), ExecutionError> {
         self.cur_frame()?
             .push(value)
-            .map_err(|e| ExecutionError::StackPush(e))
+            .map_err(ExecutionError::StackPush)
     }
 
     fn pop(&mut self) -> Result<Opnd, ExecutionError> {
         self.cur_frame()?
             .pop()
-            .map_err(|e| ExecutionError::StackPop(e))
+            .map_err(ExecutionError::StackPop)
     }
 
     fn get(&mut self, loc: Loc) -> Result<Opnd, ExecutionError> {

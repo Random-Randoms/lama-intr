@@ -2,7 +2,7 @@ use core::{error::Error, fmt::Display};
 
 use crate::lang::opnd::{IntoIntError, Opnd, Value};
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum ArithBinop {
     Add,
     Sub,
@@ -56,7 +56,7 @@ impl ArithBinop {
     }
 }
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum Binop {
     Eq,
     Arith(ArithBinop),
@@ -114,13 +114,25 @@ impl Binop {
                 let lhs = lhs
                     .into_value()
                     .into_int()
-                    .map_err(|e| BinopEvalError::Lhs(e))?;
+                    .map_err(BinopEvalError::Lhs)?;
                 let rhs = rhs
                     .into_value()
                     .into_int()
-                    .map_err(|e| BinopEvalError::Rhs(e))?;
+                    .map_err(BinopEvalError::Rhs)?;
                 let result = op.eval(lhs, rhs);
                 Ok(Value::Int(result).into_opnd())
+            }
+        }
+    }
+
+    pub fn eval_unchecked(&self, lhs: Opnd, rhs: Opnd) -> Opnd {
+        match self {
+            Binop::Eq => Value::Int((lhs.raw() == rhs.raw()).to_isize()).into_opnd(),
+            Binop::Arith(op) => {
+                let lhs = lhs.into_int_unchecked();
+                let rhs = rhs.into_int_unchecked();
+                let result = op.eval(lhs, rhs);
+                Value::Int(result).into_opnd()
             }
         }
     }

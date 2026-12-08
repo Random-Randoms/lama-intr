@@ -37,7 +37,7 @@ impl Display for GetFunError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             GetFunError::GetInsn(e) => write!(f, "Couldn't get insn\n{e}"),
-            GetFunError::NotABegin(ip) => write!(f, "Address {ip} is not a function start\n"),
+            GetFunError::NotABegin(ip) => writeln!(f, "Address {ip} is not a function start"),
         }
     }
 }
@@ -71,8 +71,29 @@ impl<'a> Iterator for CaptureIter<'a> {
         Some(loc)
     }
 }
-
 impl<'a> FusedIterator for CaptureIter<'a> {}
+
+struct UncheckedCaptureIter<'a> {
+    code: Code<'a>,
+    left: usize,
+    off: usize,
+}
+
+impl<'a> Iterator for UncheckedCaptureIter<'a> {
+    type Item = Loc;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.left == 0 {
+            return None;
+        }
+        self.left -= 1;
+        let (loc, off) = unsafe { self.code.data.load_capt_unchecked(self.off) };
+        self.off = off;
+        Some(loc)
+    }
+}
+
+impl<'a> FusedIterator for UncheckedCaptureIter<'a> {}
 
 #[derive(Debug)]
 pub struct Function {
@@ -98,7 +119,7 @@ impl<'a> Code<'a> {
         let capts = self
             .data
             .load_i32(cp.raw())
-            .map_err(|e| ResolveCapturePointerError(e))?;
+            .map_err(ResolveCapturePointerError)?;
         Ok(CaptureIter {
             code: *self,
             left: capts as usize,
@@ -106,10 +127,33 @@ impl<'a> Code<'a> {
         })
     }
 
+    /// # Safety
+    /// 
+    /// Caller must ensure that `cp` comes from correct `CLOSURE` insn 
+    pub unsafe fn resolve_capture_pointer_unchecked(
+        &self,
+        cp: CapturePointer,
+    ) -> impl FusedIterator<Item = Loc> {
+        let capts = unsafe { self.data.load_i32_unchecked(cp.raw()) };
+        UncheckedCaptureIter {
+            code: *self,
+            left: capts as usize,
+            off: cp.raw() + 4,
+        }
+    }
+
     pub fn get_insn(&self, ip: Ip) -> Result<(Insn, Ip), GetInsnError> {
         self.get_insn_or_end(ip)
-            .map_err(|e| GetInsnError::Load(e))?
-            .ok_or_else(|| GetInsnError::End)
+            .map_err(GetInsnError::Load)?
+            .ok_or(GetInsnError::End)
+    }
+
+    /// # Safety
+    /// 
+    /// Caller must ensure that correct function is located under the `ip` address
+    pub unsafe fn get_insn_unchecked(&self, ip: Ip) -> (Insn, Ip) {
+        let (insn, off) = unsafe { self.data.load_insn_unchecked(ip.raw(), self.string_tab) };
+        (insn, Ip::from_raw(off))
     }
 
     pub fn get_insn_or_end(&self, ip: Ip) -> LoadInsnResult<Option<(Insn, Ip)>> {
@@ -120,7 +164,7 @@ impl<'a> Code<'a> {
     }
 
     pub fn get_fun(&self, ip: Ip) -> Result<Function, GetFunError> {
-        match self.get_insn(ip).map_err(|e| GetFunError::GetInsn(e))?.0 {
+        match self.get_insn(ip).map_err(GetFunError::GetInsn)?.0 {
             Insn::Begin {
                 args: _,
                 locals,
@@ -151,11 +195,13 @@ type LoadIpResult<T> = Result<T, LoadIpError>;
 
 pub trait LoadIp: Load {
     fn load_ip(&self, off: usize) -> LoadIpResult<Ip>;
+
+    unsafe fn load_ip_unchecked(&self, off: usize) -> Ip;
 }
 
 impl<T: Load + ?Sized> LoadIp for T {
     fn load_ip(&self, off: usize) -> LoadIpResult<Ip> {
-        let ip = self.load_u32(off).map_err(|e| LoadIpError::LoadU32(e))? as usize;
+        let ip = self.load_u32(off).map_err(LoadIpError::LoadU32)? as usize;
         if ip >= self.len() {
             Err(LoadIpError::IpOutOfRange {
                 ip,
@@ -164,6 +210,11 @@ impl<T: Load + ?Sized> LoadIp for T {
         } else {
             Ok(Ip::from_raw(ip))
         }
+    }
+
+    unsafe fn load_ip_unchecked(&self, off: usize) -> Ip {
+        let ip = unsafe { self.load_u32_unchecked(off) } as usize;
+        Ip::from_raw(ip)
     }
 }
 
@@ -192,14 +243,10 @@ impl<T: Load + ?Sized> LoadCode for T {
     ) -> Result<Code<'a>, LoadCodeError> {
         let off = layout.code_off;
         let mut to = off;
-        loop {
-            let Some((insn, next_to)) = self
+        while let Some((insn, next_to)) = self
                 .load_insn(to, string_tab)
-                .map_err(|e| LoadCodeError(e))?
-            else {
-                break;
-            };
-            debug!("load insn {:25} at {to:#010x}", format!("{insn}"));
+                .map_err(LoadCodeError)? {
+            debug!("load insn {:25} at {:#010x}", format!("{insn}"), to - off);
             to = next_to;
         }
         let slice = self

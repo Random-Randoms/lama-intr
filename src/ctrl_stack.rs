@@ -31,7 +31,7 @@ impl Display for ClosureSpError {
 impl Error for ClosureSpError {}
 
 #[derive(Debug)]
-pub struct LocalSpError(usize, usize);
+pub struct LocalSpError(pub usize, pub usize);
 impl Display for LocalSpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -44,7 +44,7 @@ impl Display for LocalSpError {
 impl Error for LocalSpError {}
 
 #[derive(Debug)]
-pub struct ArgSpError(usize, usize);
+pub struct ArgSpError(pub usize, pub usize);
 impl Display for ArgSpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -185,7 +185,7 @@ impl<'a> CurFrame<'a> {
     }
 
     pub fn get_closure_val(&mut self, args: usize) -> Result<Opnd, GetClosureError> {
-        self.rt.op_stack().get(args).map_err(|e| GetClosureError(e))
+        self.rt.op_stack().get(args).map_err(GetClosureError)
     }
 
     pub fn get(&mut self, loc: Loc) -> Result<Opnd, AccessError> {
@@ -197,24 +197,24 @@ impl<'a> CurFrame<'a> {
                 .get(
                     self.frame
                         .local(sp, ind as usize)
-                        .map_err(|e| AccessError::Local(e))?,
+                        .map_err(AccessError::Local)?,
                 )
                 .expect("Should be correct sp"),
             Loc::Global(ind) => self
                 .rt
                 .global_area()
                 .get(ind as usize)
-                .map_err(|e| AccessError::Global(e))?,
+                .map_err(AccessError::Global)?,
             Loc::Captured(ind) => self
                 .get_capture(sp, ind)
-                .map_err(|e| AccessError::Caprure(e))?,
+                .map_err(AccessError::Caprure)?,
             Loc::Arg(ind) => self
                 .rt
                 .op_stack()
                 .get(
                     self.frame
                         .arg(sp, ind as usize)
-                        .map_err(|e| AccessError::Arg(e))?,
+                        .map_err(AccessError::Arg)?,
                 )
                 .expect("Should be correct sp"),
         })
@@ -227,24 +227,24 @@ impl<'a> CurFrame<'a> {
                 .get(
                     self.frame
                         .closure(sp)
-                        .map_err(|e| CaptureAccessError::ClosureSp(e))?,
+                        .map_err(CaptureAccessError::ClosureSp)?,
                 )
                 .expect("Closure should be on stack")
                 .get(ind as usize)
-                .map_err(|e| CaptureAccessError::Access(e))
+                .map_err(CaptureAccessError::Access)
         }
     }
 
     pub fn set(&mut self, loc: Loc, value: Opnd) -> Result<(), AccessError> {
         let sp = self.rt.op_stack().len();
-        Ok(match loc {
+        let _: () = match loc {
             Loc::Local(ind) => self
                 .rt
                 .op_stack()
                 .set(
                     self.frame
                         .local(sp, ind as usize)
-                        .map_err(|e| AccessError::Local(e))?,
+                        .map_err(AccessError::Local)?,
                     value,
                 )
                 .expect("Should be correct sp"),
@@ -252,21 +252,22 @@ impl<'a> CurFrame<'a> {
                 .rt
                 .global_area()
                 .set(ind as usize, value)
-                .map_err(|e| AccessError::Global(e))?,
+                .map_err(AccessError::Global)?,
             Loc::Captured(ind) => self
                 .set_capture(sp, ind, value)
-                .map_err(|e| AccessError::Caprure(e))?,
+                .map_err(AccessError::Caprure)?,
             Loc::Arg(ind) => self
                 .rt
                 .op_stack()
                 .set(
                     self.frame
                         .arg(sp, ind as usize)
-                        .map_err(|e| AccessError::Arg(e))?,
+                        .map_err(AccessError::Arg)?,
                     value,
                 )
                 .expect("Should be correct sp"),
-        })
+        };
+        Ok(())
     }
 
     fn set_capture(&mut self, sp: usize, ind: u32, value: Opnd) -> Result<(), CaptureAccessError> {
@@ -276,11 +277,11 @@ impl<'a> CurFrame<'a> {
                 .get(
                     self.frame
                         .closure(sp)
-                        .map_err(|e| CaptureAccessError::ClosureSp(e))?,
+                        .map_err(CaptureAccessError::ClosureSp)?,
                 )
                 .expect("Closure should be on stack")
                 .set(ind as usize, value)
-                .map_err(|e| CaptureAccessError::Access(e))
+                .map_err(CaptureAccessError::Access)
         }
     }
 
@@ -373,7 +374,7 @@ impl Stack {
         iter::repeat_n(Opnd::null(), locals)
             .map(|opnd| rt.op_stack().push(opnd))
             .collect::<anyhow::Result<Vec<_>, _>>()
-            .map_err(|e| FramePushError::OpndPush(e))?;
+            .map_err(FramePushError::OpndPush)?;
         self.frames.push(frame);
         debug!("{:?}", self.frames);
         Ok(())
@@ -382,9 +383,9 @@ impl Stack {
     pub fn pop_frame(&mut self, rt: &mut Runtime) -> Result<Option<Ip>, FramePopError> {
         debug!("{:?}", self.frames);
         self.cur_frame(rt)
-            .map_err(|e| FramePopError::FramePop(e))?
+            .map_err(FramePopError::FramePop)?
             .validate()
-            .map_err(|e| FramePopError::Validation(e))?;
+            .map_err(FramePopError::Validation)?;
         let frame = self
             .frames
             .pop()
@@ -416,7 +417,7 @@ impl Stack {
     ) -> Result<CurFrame<'a>, CtrlStackDepletion> {
         Ok(CurFrame {
             rt,
-            frame: self.frames.last().ok_or_else(|| CtrlStackDepletion)?,
+            frame: self.frames.last().ok_or(CtrlStackDepletion)?,
         })
     }
 }

@@ -52,7 +52,7 @@ impl Runtime {
     pub fn get(globals: usize) -> Result<Self, CreateRuntimeError> {
         unsafe {
             #[allow(static_mut_refs)]
-            GUARD.take().ok_or_else(|| CreateRuntimeError)?;
+            GUARD.take().ok_or(CreateRuntimeError)?;
             Ok(Runtime::new(globals))
         }
     }

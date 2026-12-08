@@ -28,6 +28,12 @@ pub trait Load {
     fn load_u32(&self, off: usize) -> LoadResult<u32>;
 
     fn load_u8(&self, off: usize) -> LoadResult<u8>;
+
+    unsafe fn load_i32_unchecked(&self, off: usize) -> i32;
+
+    unsafe fn load_u32_unchecked(&self, off: usize) -> u32;
+
+    unsafe fn load_u8_unchecked(&self, off: usize) -> u8;
 }
 
 impl Load for [u8] {
@@ -36,7 +42,7 @@ impl Load for [u8] {
     }
 
     fn subslice(&self, off: usize, len: usize) -> LoadResult<&[u8]> {
-        self.get(off..off + len).ok_or_else(|| LoadError::Overflow {
+        self.get(off..off + len).ok_or(LoadError::Overflow {
             off,
             len,
             max: self.len(),
@@ -46,7 +52,7 @@ impl Load for [u8] {
     fn load_i32(&self, off: usize) -> LoadResult<i32> {
         Ok(self
             .get(off..off + 4)
-            .ok_or_else(|| LoadError::Overflow {
+            .ok_or(LoadError::Overflow {
                 off,
                 len: 4,
                 max: self.len(),
@@ -59,7 +65,7 @@ impl Load for [u8] {
     fn load_u32(&self, off: usize) -> LoadResult<u32> {
         Ok(self
             .get(off..off + 4)
-            .ok_or_else(|| LoadError::Overflow {
+            .ok_or(LoadError::Overflow {
                 off,
                 len: 4,
                 max: self.len(),
@@ -71,11 +77,37 @@ impl Load for [u8] {
 
     fn load_u8(&self, off: usize) -> LoadResult<u8> {
         self.get(off)
-            .ok_or_else(|| LoadError::Overflow {
+            .ok_or(LoadError::Overflow {
                 off,
                 len: 1,
                 max: self.len(),
             })
             .cloned()
+    }
+
+    unsafe fn load_i32_unchecked(&self, off: usize) -> i32 {
+        unsafe {
+            i32::from_le_bytes(
+                *self
+                    .get_unchecked(off..off + 4)
+                    .as_array::<4>()
+                    .unwrap_unchecked(),
+            )
+        }
+    }
+
+    unsafe fn load_u32_unchecked(&self, off: usize) -> u32 {
+        unsafe {
+            u32::from_le_bytes(
+                *self
+                    .get_unchecked(off..off + 4)
+                    .as_array::<4>()
+                    .unwrap_unchecked(),
+            )
+        }
+    }
+
+    unsafe fn load_u8_unchecked(&self, off: usize) -> u8 {
+        unsafe { *self.get_unchecked(off) }
     }
 }

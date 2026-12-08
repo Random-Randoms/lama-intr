@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum Pattern {
     Unary(UnaryPattern),
     Binary(BinaryPattern),
@@ -15,7 +15,7 @@ impl Display for Pattern {
     }
 }
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum BinaryPattern {
     StrCmp,
 }
@@ -28,7 +28,7 @@ impl Display for BinaryPattern {
     }
 }
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
 pub enum UnaryPattern {
     String,
     Array,

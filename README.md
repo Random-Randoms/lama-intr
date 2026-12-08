@@ -47,42 +47,50 @@ cargo run --release -- --file boo.bc --analyze
 ```
 This command will print
 
+### Verification
+Verify program:
+```shell
+cargo run --release -- --file boo.bc --verify
+```
+Verify program and run it (with verification info and redundant checks disabled):
+```shell
+cargo run --release -- --file boo.gc --verified
+```
+
 ## Performance
-This interpreter is around 5% slower than `lamac -s` implementation.
+This interpreter is around as fast as `lamac -s` implementation (both base and verified versions).
+Verification took insignificatn amount of time, compared to execution.
 Measured for `Sort.lama` file from Lama performance suite.
 ```shell
 $ cd perf
 $ bash perf.sh
+lamac -i
 
-real    4m42.613s
-user    4m29.553s
-sys     0m14.041s
+real    17m12.580s
+user    16m54.154s
+sys     0m19.381s
+lamac -s
 
-real    4m56.147s
-user    4m22.661s
-sys     0m33.296s
+real    5m10.655s
+user    4m54.290s
+sys     0m15.723s
+base version
+
+real    5m2.048s
+user    4m0.071s
+sys     1m0.285s
+verification
+
+real    0m0.005s
+user    0m0.003s
+sys     0m0.000s
+verified version
+
+real    4m48.614s
+user    4m11.964s
+sys     0m37.013s
 ```
 
 ## Notes
 
-This implementation uses patched version of lama runtime. Namely this assertions were patched out:
-```diff
-diff --git a/runtime/runtime.c b/runtime/runtime.c
-index e7e0e7cc9..f3307ed3b 100644
---- a/runtime/runtime.c
-+++ b/runtime/runtime.c
-@@ -12,11 +12,8 @@ extern size_t __gc_stack_top, __gc_stack_bottom;
-   bool flag = false;                                                                               \
-   flag      = __gc_stack_top == 0;                                                                 \
-   if (flag) { __gc_stack_top = (size_t)__builtin_frame_address(0); }                               \
--  assert(__gc_stack_top != 0);                                                                     \
--  assert((__gc_stack_top & 0xF) == 0);                                                             \
--  assert(__builtin_frame_address(0) <= (void *)__gc_stack_top);
-+  assert(__gc_stack_top != 0);
- #define POST_GC()                                                                                  \
--  assert(__builtin_frame_address(0) <= (void *)__gc_stack_top);                                    \
-   if (flag) { __gc_stack_top = 0; }
- #else
- #define PRE_GC() (void)0
-
-```
+This implementation uses patched version of lama runtime.

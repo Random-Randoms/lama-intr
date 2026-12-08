@@ -80,4 +80,8 @@ impl Opnd {
             Value::Ptr(self.0 as usize)
         }
     }
+
+    pub fn into_int_unchecked(self) -> isize {
+        (self.0 - 1) / 2
+    }
 }

@@ -29,12 +29,26 @@ pub fn hash(data: &[u8]) -> Result<usize, HashError> {
                 .iter()
                 .enumerate()
                 .find(|(_, c)| **c == *cur)
-                .ok_or_else(|| HashError::IncorrectSymbol {
+                .ok_or(HashError::IncorrectSymbol {
                     byte: *cur,
                     at: ind,
                 })
                 .map(|val| (cum << BITS_PER_CHAR) | val.0)
         })
+}
+
+pub unsafe fn hash_unchecked(data: &[u8]) -> usize {
+    data.iter().take(10).fold(0usize, |cum, cur| {
+        (cum << BITS_PER_CHAR)
+            | unsafe {
+                CHARS
+                    .iter()
+                    .enumerate()
+                    .find(|(_, c)| **c == *cur)
+                    .unwrap_unchecked()
+                    .0
+            }
+    })
 }
 
 pub fn unhash(mut data: usize) -> anyhow::Result<String> {

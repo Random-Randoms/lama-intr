@@ -35,6 +35,10 @@ trait FromLow {
     fn from_low(low: u8) -> FromLowResult<Self>
     where
         Self: Sized;
+
+    unsafe fn from_low_unchecked(low: u8) -> Self
+    where
+        Self: Sized;
 }
 
 const ADD_LOW: u8 = 1;
@@ -70,6 +74,24 @@ impl FromLow for Binop {
             _ => Err(FromLowError::IncorrectLowOpcode(low)),
         }
     }
+
+    unsafe fn from_low_unchecked(low: u8) -> Self {
+        match low {
+            ADD_LOW => Binop::Arith(ArithBinop::Add),
+            SUB_LOW => Binop::Arith(ArithBinop::Sub),
+            MUL_LOW => Binop::Arith(ArithBinop::Mul),
+            DIV_LOW => Binop::Arith(ArithBinop::Div),
+            MOD_LOW => Binop::Arith(ArithBinop::Mod),
+            LT_LOW => Binop::Arith(ArithBinop::Lt),
+            LE_LOW => Binop::Arith(ArithBinop::Le),
+            GT_LOW => Binop::Arith(ArithBinop::Gt),
+            GE_LOW => Binop::Arith(ArithBinop::Ge),
+            EQ_LOW => Binop::Eq,
+            NE_LOW => Binop::Arith(ArithBinop::Ne),
+            AND_LOW => Binop::Arith(ArithBinop::And),
+            _ => Binop::Arith(ArithBinop::Or),
+        }
+    }
 }
 
 const STR_CMP_PAT_LOW: u8 = 0;
@@ -92,6 +114,18 @@ impl FromLow for Pattern {
             CLOSURE_PAT_LOW => Pattern::Unary(UnaryPattern::Closure),
             _ => Err(FromLowError::IncorrectLowOpcode(low))?,
         })
+    }
+
+    unsafe fn from_low_unchecked(low: u8) -> Self {
+        match low {
+            STR_CMP_PAT_LOW => Pattern::Binary(BinaryPattern::StrCmp),
+            STRING_PAT_LOW => Pattern::Unary(UnaryPattern::String),
+            ARRAY_PAT_LOW => Pattern::Unary(UnaryPattern::Array),
+            SEXP_PAT_LOW => Pattern::Unary(UnaryPattern::Sexp),
+            BOXED_PAT_LOW => Pattern::Unary(UnaryPattern::Boxed),
+            UNBOXED_PAT_LOW => Pattern::Unary(UnaryPattern::Unboxed),
+            _ => Pattern::Unary(UnaryPattern::Closure),
+        }
     }
 }
 
@@ -165,21 +199,30 @@ fn load_loc<T: Load + ?Sized>(ld: &T, off: usize, low: u8) -> LoadLocResult<Loc>
     match low {
         GLOBAL_LOW => Ok(Loc::Global(
             ld.load_u32(off + 1)
-                .map_err(|e| LoadLocError::LoadIndex(e))?,
+                .map_err(LoadLocError::LoadIndex)?,
         )),
         LOCAL_LOW => Ok(Loc::Local(
             ld.load_u32(off + 1)
-                .map_err(|e| LoadLocError::LoadIndex(e))?,
+                .map_err(LoadLocError::LoadIndex)?,
         )),
         ARG_LOW => Ok(Loc::Arg(
             ld.load_u32(off + 1)
-                .map_err(|e| LoadLocError::LoadIndex(e))?,
+                .map_err(LoadLocError::LoadIndex)?,
         )),
         CAPTURED_LOW => Ok(Loc::Captured(
             ld.load_u32(off + 1)
-                .map_err(|e| LoadLocError::LoadIndex(e))?,
+                .map_err(LoadLocError::LoadIndex)?,
         )),
         _ => Err(LoadLocError::IncorrectLowOpcode(low)),
+    }
+}
+
+unsafe fn load_loc_unchecked<T: Load + ?Sized>(ld: &T, off: usize, low: u8) -> Loc {
+    match low {
+        GLOBAL_LOW => Loc::Global(unsafe { ld.load_u32_unchecked(off + 1) }),
+        LOCAL_LOW => Loc::Local(unsafe { ld.load_u32_unchecked(off + 1) }),
+        ARG_LOW => Loc::Arg(unsafe { ld.load_u32_unchecked(off + 1) }),
+        _ => Loc::Captured(unsafe { ld.load_u32_unchecked(off + 1) }),
     }
 }
 
@@ -201,15 +244,23 @@ pub type LoadCaptureResult<T> = Result<T, LoadCaptureError>;
 
 pub trait LoadCapture: Load {
     fn load_capt(&self, off: usize) -> LoadCaptureResult<(Loc, usize)>;
+
+    unsafe fn load_capt_unchecked(&self, off: usize) -> (Loc, usize);
 }
 
 impl<T: Load + ?Sized> LoadCapture for T {
     fn load_capt(&self, off: usize) -> LoadCaptureResult<(Loc, usize)> {
         let low = self
             .load_u8(off)
-            .map_err(|e| LoadCaptureError::LoadKind(e))?;
-        let loc = load_loc(self, off, low).map_err(|e| LoadCaptureError::LoadLoc(e))?;
+            .map_err(LoadCaptureError::LoadKind)?;
+        let loc = load_loc(self, off, low).map_err(LoadCaptureError::LoadLoc)?;
         Ok((loc, off + 5))
+    }
+
+    unsafe fn load_capt_unchecked(&self, off: usize) -> (Loc, usize) {
+        let low = unsafe { self.load_u8_unchecked(off) };
+        let loc = unsafe { load_loc_unchecked(self, off, low) };
+        (loc, off + 5)
     }
 }
 
@@ -232,6 +283,8 @@ pub type LoadCapturePointerResult<T> = Result<T, LoadCapturePointerError>;
 pub trait LoadCapturePointer: Load {
     fn load_capture_pointer(&self, off: usize)
     -> LoadCapturePointerResult<(CapturePointer, usize)>;
+
+    unsafe fn load_capture_pointer_unchecked(&self, off: usize) -> (CapturePointer, usize);
 }
 
 impl<T: Load + ?Sized> LoadCapturePointer for T {
@@ -244,6 +297,11 @@ impl<T: Load + ?Sized> LoadCapturePointer for T {
             .map_err(|err| LoadCapturePointerError::LoadNumberOfCaptures { off, err })?
             as usize;
         Ok((CapturePointer::from_raw(off), off + 4 + capts * 5))
+    }
+
+    unsafe fn load_capture_pointer_unchecked(&self, off: usize) -> (CapturePointer, usize) {
+        let capts = unsafe { self.load_u32_unchecked(off) } as usize;
+        (CapturePointer::from_raw(off), off + 4 + capts * 5)
     }
 }
 
@@ -270,6 +328,12 @@ trait LoadSexp: Load {
         off: usize,
         string_tab: StringTab<'a>,
     ) -> Result<(Insn, usize), LoadSexpError>;
+
+    unsafe fn load_sexp_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadSexp for T {
@@ -283,15 +347,31 @@ impl<T: ?Sized + Load> LoadSexp for T {
                 tag: string_tab
                     .get_tag_hash(
                         self.load_string_pointer(off + 1)
-                            .map_err(|e| LoadSexpError::LoadTag(e))?,
+                            .map_err(LoadSexpError::LoadTag)?,
                     )
-                    .map_err(|e| LoadSexpError::HashTag(e))?,
+                    .map_err(LoadSexpError::HashTag)?,
                 arity: self
                     .load_u32(off + 5)
-                    .map_err(|e| LoadSexpError::LoadArity(e))?,
+                    .map_err(LoadSexpError::LoadArity)?,
             },
             off + 9,
         ))
+    }
+
+    unsafe fn load_sexp_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize) {
+        (
+            Insn::Sexp {
+                tag: unsafe {
+                    string_tab.get_tag_hash_unchecked(self.load_string_pointer_unchecked(off + 1))
+                },
+                arity: unsafe { self.load_u32_unchecked(off + 5) },
+            },
+            off + 9,
+        )
     }
 }
 
@@ -312,6 +392,8 @@ impl Error for LoadBeginError {}
 
 trait LoadBegin: Load {
     fn load_begin(&self, high: u8, off: usize) -> Result<(Insn, usize), LoadBeginError>;
+
+    unsafe fn load_begin_unchecked(&self, high: u8, off: usize) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadBegin for T {
@@ -320,14 +402,25 @@ impl<T: ?Sized + Load> LoadBegin for T {
             Insn::Begin {
                 args: self
                     .load_u32(off + 1)
-                    .map_err(|e| LoadBeginError::Args(e))?,
+                    .map_err(LoadBeginError::Args)?,
                 locals: self
                     .load_u32(off + 5)
-                    .map_err(|e| LoadBeginError::Locals(e))?,
+                    .map_err(LoadBeginError::Locals)?,
                 is_closure: high == CBEGIN_HIGH,
             },
             off + 9,
         ))
+    }
+
+    unsafe fn load_begin_unchecked(&self, high: u8, off: usize) -> (Insn, usize) {
+        (
+            Insn::Begin {
+                args: unsafe { self.load_u32_unchecked(off + 1) },
+                locals: unsafe { self.load_u32_unchecked(off + 5) },
+                is_closure: high == CBEGIN_HIGH,
+            },
+            off + 9,
+        )
     }
 }
 
@@ -348,15 +441,23 @@ impl Error for LoadClosureError {}
 
 trait LoadClosure: Load {
     fn load_closure(&self, off: usize) -> Result<(Insn, usize), LoadClosureError>;
+
+    unsafe fn load_closure_unchecked(&self, off: usize) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadClosure for T {
     fn load_closure(&self, off: usize) -> Result<(Insn, usize), LoadClosureError> {
-        let ip = self.load_ip(off + 1).map_err(|e| LoadClosureError::Ip(e))?;
+        let ip = self.load_ip(off + 1).map_err(LoadClosureError::Ip)?;
         let (cp, next) = self
             .load_capture_pointer(off + 5)
-            .map_err(|e| LoadClosureError::CapturePointer(e))?;
+            .map_err(LoadClosureError::CapturePointer)?;
         Ok((Insn::Closure(ip, cp), next))
+    }
+
+    unsafe fn load_closure_unchecked(&self, off: usize) -> (Insn, usize) {
+        let ip = unsafe { self.load_ip_unchecked(off + 1) };
+        let (cp, next) = unsafe { self.load_capture_pointer_unchecked(off + 5) };
+        (Insn::Closure(ip, cp), next)
     }
 }
 
@@ -377,17 +478,28 @@ impl Error for LoadCallError {}
 
 trait LoadCall: Load {
     fn load_call(&self, off: usize) -> Result<(Insn, usize), LoadCallError>;
+
+    unsafe fn load_call_unchecked(&self, off: usize) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadCall for T {
     fn load_call(&self, off: usize) -> Result<(Insn, usize), LoadCallError> {
         Ok((
             Insn::Call(
-                self.load_ip(off + 1).map_err(|e| LoadCallError::Ip(e))?,
-                self.load_u32(off + 5).map_err(|e| LoadCallError::Args(e))?,
+                self.load_ip(off + 1).map_err(LoadCallError::Ip)?,
+                self.load_u32(off + 5).map_err(LoadCallError::Args)?,
             ),
             off + 9,
         ))
+    }
+
+    unsafe fn load_call_unchecked(&self, off: usize) -> (Insn, usize) {
+        (
+            Insn::Call(unsafe { self.load_ip_unchecked(off + 1) }, unsafe {
+                self.load_u32_unchecked(off + 5)
+            }),
+            off + 9,
+        )
     }
 }
 
@@ -414,6 +526,12 @@ trait LoadTag: Load {
         off: usize,
         string_tab: StringTab<'a>,
     ) -> Result<(Insn, usize), LoadTagError>;
+
+    unsafe fn load_tag_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadTag for T {
@@ -427,15 +545,31 @@ impl<T: ?Sized + Load> LoadTag for T {
                 tag: string_tab
                     .get_tag_hash(
                         self.load_string_pointer(off + 1)
-                            .map_err(|e| LoadTagError::LoadTag(e))?,
+                            .map_err(LoadTagError::LoadTag)?,
                     )
-                    .map_err(|e| LoadTagError::HashTag(e))?,
+                    .map_err(LoadTagError::HashTag)?,
                 arity: self
                     .load_u32(off + 5)
-                    .map_err(|e| LoadTagError::LoadArity(e))?,
+                    .map_err(LoadTagError::LoadArity)?,
             },
             off + 9,
         ))
+    }
+
+    unsafe fn load_tag_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize) {
+        (
+            Insn::Tag {
+                tag: unsafe {
+                    string_tab.get_tag_hash_unchecked(self.load_string_pointer_unchecked(off + 1))
+                },
+                arity: unsafe { self.load_u32_unchecked(off + 5) },
+            },
+            off + 9,
+        )
     }
 }
 
@@ -456,17 +590,29 @@ impl Error for LoadFailError {}
 
 trait LoadFail: Load {
     fn load_fail(&self, off: usize) -> Result<(Insn, usize), LoadFailError>;
+
+    unsafe fn load_fail_unchecked(&self, off: usize) -> (Insn, usize);
 }
 
 impl<T: ?Sized + Load> LoadFail for T {
     fn load_fail(&self, off: usize) -> Result<(Insn, usize), LoadFailError> {
         Ok((
             Insn::Fail {
-                line: self.load_u32(off + 1).map_err(|e| LoadFailError::Line(e))?,
-                col: self.load_u32(off + 5).map_err(|e| LoadFailError::Col(e))?,
+                line: self.load_u32(off + 1).map_err(LoadFailError::Line)?,
+                col: self.load_u32(off + 5).map_err(LoadFailError::Col)?,
             },
             off + 9,
         ))
+    }
+
+    unsafe fn load_fail_unchecked(&self, off: usize) -> (Insn, usize) {
+        (
+            Insn::Fail {
+                line: unsafe { self.load_u32_unchecked(off + 1) },
+                col: unsafe { self.load_u32_unchecked(off + 5) },
+            },
+            off + 9,
+        )
     }
 }
 
@@ -548,6 +694,12 @@ trait LoadInsnInner: Load {
         off: usize,
         string_tab: StringTab<'a>,
     ) -> Result<Option<(Insn, usize)>, LoadInsnErrorInner>;
+
+    unsafe fn load_insn_inner_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize);
 }
 
 impl<T: Load + ?Sized> LoadInsnInner for T {
@@ -558,18 +710,18 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
     ) -> Result<Option<(Insn, usize)>, LoadInsnErrorInner> {
         let (high, low) = high_low(
             self.load_u8(off)
-                .map_err(|e| LoadInsnErrorInner::Opcode(e))?,
+                .map_err(LoadInsnErrorInner::Opcode)?,
         );
         Ok(Some(match high {
             BINOP_HIGH => (
-                Insn::Binop(Binop::from_low(low).map_err(|e| LoadInsnErrorInner::Binop(e))?),
+                Insn::Binop(Binop::from_low(low).map_err(LoadInsnErrorInner::Binop)?),
                 off + 1,
             ),
             CONST_TO_ELEM_HIGH => match low {
                 CONST_LOW => (
                     Insn::Const(
                         self.load_i32(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Const(e))?
+                            .map_err(LoadInsnErrorInner::Const)?
                             as isize,
                     ),
                     off + 5,
@@ -577,19 +729,19 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
                 STRING_LOW => (
                     Insn::String(
                         self.load_string_pointer(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::String(e))?,
+                            .map_err(LoadInsnErrorInner::String)?,
                     ),
                     off + 5,
                 ),
                 SEXP_LOW => self
                     .load_sexp(off, string_tab)
-                    .map_err(|e| LoadInsnErrorInner::Sexp(e))?,
+                    .map_err(LoadInsnErrorInner::Sexp)?,
                 STI_LOW => (Insn::Sti, off + 1),
                 STA_LOW => (Insn::Sta, off + 1),
                 JMP_LOW => (
                     Insn::Jmp(
                         self.load_ip(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Jmp(e))?,
+                            .map_err(LoadInsnErrorInner::Jmp)?,
                     ),
                     off + 5,
                 ),
@@ -604,13 +756,13 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
             LD_HIGH..=ST_HIGH => (
                 match high {
                     LD_HIGH => {
-                        Insn::Ld(load_loc(self, off, low).map_err(|e| LoadInsnErrorInner::Ld(e))?)
+                        Insn::Ld(load_loc(self, off, low).map_err(LoadInsnErrorInner::Ld)?)
                     }
                     LDA_HIGH => {
-                        Insn::Lda(load_loc(self, off, low).map_err(|e| LoadInsnErrorInner::Lda(e))?)
+                        Insn::Lda(load_loc(self, off, low).map_err(LoadInsnErrorInner::Lda)?)
                     }
                     ST_HIGH => {
-                        Insn::St(load_loc(self, off, low).map_err(|e| LoadInsnErrorInner::St(e))?)
+                        Insn::St(load_loc(self, off, low).map_err(LoadInsnErrorInner::St)?)
                     }
                     _ => unreachable!(),
                 },
@@ -620,7 +772,7 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
                 CJMP_Z_LOW => (
                     Insn::Cjmp(
                         self.load_ip(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Cjmp(e))?,
+                            .map_err(LoadInsnErrorInner::Cjmp)?,
                         JumpCondition::Zero,
                     ),
                     off + 5,
@@ -628,51 +780,51 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
                 CJMP_NZ_LOW => (
                     Insn::Cjmp(
                         self.load_ip(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Cjmp(e))?,
+                            .map_err(LoadInsnErrorInner::Cjmp)?,
                         JumpCondition::NotZero,
                     ),
                     off + 5,
                 ),
                 BEGIN_HIGH..=CBEGIN_HIGH => self
                     .load_begin(high, off)
-                    .map_err(|e| LoadInsnErrorInner::Begin(e))?,
+                    .map_err(LoadInsnErrorInner::Begin)?,
                 CLOSURE_LOW => self
                     .load_closure(off)
-                    .map_err(|e| LoadInsnErrorInner::Closure(e))?,
+                    .map_err(LoadInsnErrorInner::Closure)?,
                 CALLC_LOW => (
                     Insn::Callc(
                         self.load_u32(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Callc(e))?,
+                            .map_err(LoadInsnErrorInner::Callc)?,
                     ),
                     off + 5,
                 ),
                 CALL_LOW => self
                     .load_call(off)
-                    .map_err(|e| LoadInsnErrorInner::Call(e))?,
+                    .map_err(LoadInsnErrorInner::Call)?,
                 TAG_LOW => self
                     .load_tag(off, string_tab)
-                    .map_err(|e| LoadInsnErrorInner::Tag(e))?,
+                    .map_err(LoadInsnErrorInner::Tag)?,
                 ARRAY_LOW => (
                     Insn::Array(
                         self.load_u32(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Array(e))?,
+                            .map_err(LoadInsnErrorInner::Array)?,
                     ),
                     off + 5,
                 ),
                 FAIL_LOW => self
                     .load_fail(off)
-                    .map_err(|e| LoadInsnErrorInner::Fail(e))?,
+                    .map_err(LoadInsnErrorInner::Fail)?,
                 LINE_LOW => (
                     Insn::Line(
                         self.load_u32(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::Line(e))?,
+                            .map_err(LoadInsnErrorInner::Line)?,
                     ),
                     off + 5,
                 ),
                 _ => Err(LoadInsnErrorInner::IncorrectLow { low, high })?,
             },
             PATT_HIGH => (
-                Insn::Patt(Pattern::from_low(low).map_err(|e| LoadInsnErrorInner::Pattern(e))?),
+                Insn::Patt(Pattern::from_low(low).map_err(LoadInsnErrorInner::Pattern)?),
                 off + 1,
             ),
             CALL_BUILTIN_HIGH => match low {
@@ -683,7 +835,7 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
                 BUILTINT_ARRAY_LOW => (
                     Insn::CallBuiltin(Builtin::Array(
                         self.load_u32(off + 1)
-                            .map_err(|e| LoadInsnErrorInner::CallBuiltinArray(e))?,
+                            .map_err(LoadInsnErrorInner::CallBuiltinArray)?,
                     )),
                     off + 5,
                 ),
@@ -693,6 +845,99 @@ impl<T: Load + ?Sized> LoadInsnInner for T {
             _ => Err(LoadInsnErrorInner::IncorrectHigh { high })?,
         }))
     }
+
+    unsafe fn load_insn_inner_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize) {
+        let (high, low) = high_low(unsafe { self.load_u8_unchecked(off) });
+        match high {
+            BINOP_HIGH => (
+                Insn::Binop(unsafe { Binop::from_low_unchecked(low) }),
+                off + 1,
+            ),
+            CONST_TO_ELEM_HIGH => match low {
+                CONST_LOW => (
+                    Insn::Const(unsafe { self.load_i32_unchecked(off + 1) } as isize),
+                    off + 5,
+                ),
+                STRING_LOW => (
+                    Insn::String(unsafe { self.load_string_pointer_unchecked(off + 1) }),
+                    off + 5,
+                ),
+                SEXP_LOW => unsafe { self.load_sexp_unchecked(off, string_tab) },
+                STI_LOW => (Insn::Sti, off + 1),
+                STA_LOW => (Insn::Sta, off + 1),
+                JMP_LOW => (
+                    Insn::Jmp(unsafe { self.load_ip_unchecked(off + 1) }),
+                    off + 5,
+                ),
+                END_LOW => (Insn::End, off + 1),
+                RET_LOW => (Insn::Ret, off + 1),
+                DROP_LOW => (Insn::Drop, off + 1),
+                DUP_LOW => (Insn::Dup, off + 1),
+                SWAP_LOW => (Insn::Swap, off + 1),
+                _ => (Insn::Elem, off + 1),
+            },
+            LD_HIGH..=ST_HIGH => (
+                match high {
+                    LD_HIGH => Insn::Ld(unsafe { load_loc_unchecked(self, off, low) }),
+                    LDA_HIGH => Insn::Lda(unsafe { load_loc_unchecked(self, off, low) }),
+                    ST_HIGH => Insn::St(unsafe { load_loc_unchecked(self, off, low) }),
+                    _ => unreachable!(),
+                },
+                off + 5,
+            ),
+            CJMP_TO_LINE_HIGH => match low {
+                CJMP_Z_LOW => (
+                    Insn::Cjmp(
+                        unsafe { self.load_ip_unchecked(off + 1) },
+                        JumpCondition::Zero,
+                    ),
+                    off + 5,
+                ),
+                CJMP_NZ_LOW => (
+                    Insn::Cjmp(
+                        unsafe { self.load_ip_unchecked(off + 1) },
+                        JumpCondition::NotZero,
+                    ),
+                    off + 5,
+                ),
+                BEGIN_HIGH..=CBEGIN_HIGH => unsafe { self.load_begin_unchecked(high, off) },
+                CLOSURE_LOW => unsafe { self.load_closure_unchecked(off) },
+                CALLC_LOW => (
+                    Insn::Callc(unsafe { self.load_u32_unchecked(off + 1) }),
+                    off + 5,
+                ),
+                CALL_LOW => unsafe { self.load_call_unchecked(off) },
+                TAG_LOW => unsafe { self.load_tag_unchecked(off, string_tab) },
+                ARRAY_LOW => (
+                    Insn::Array(unsafe { self.load_u32_unchecked(off + 1) }),
+                    off + 5,
+                ),
+                FAIL_LOW => unsafe { self.load_fail_unchecked(off) },
+                _ => (
+                    Insn::Line(unsafe { self.load_u32_unchecked(off + 1) }),
+                    off + 5,
+                ),
+            },
+            PATT_HIGH => (
+                Insn::Patt(unsafe { Pattern::from_low_unchecked(low) }),
+                off + 1,
+            ),
+            _ => match low {
+                BUILTINT_READ_LOW => (Insn::CallBuiltin(Builtin::Read), off + 1),
+                BUILTINT_WRITE_LOW => (Insn::CallBuiltin(Builtin::Write), off + 1),
+                BUILTINT_LENGTH_LOW => (Insn::CallBuiltin(Builtin::Length), off + 1),
+                BUILTINT_STRING_LOW => (Insn::CallBuiltin(Builtin::String), off + 1),
+                _ => (
+                    Insn::CallBuiltin(Builtin::Array(unsafe { self.load_u32_unchecked(off + 1) })),
+                    off + 5,
+                ),
+            },
+        }
+    }
 }
 
 pub trait LoadInsn: Load {
@@ -701,6 +946,12 @@ pub trait LoadInsn: Load {
         off: usize,
         string_tab: StringTab<'a>,
     ) -> LoadInsnResult<Option<(Insn, usize)>>;
+
+    unsafe fn load_insn_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize);
 }
 
 impl<T: Load + ?Sized> LoadInsn for T {
@@ -711,5 +962,13 @@ impl<T: Load + ?Sized> LoadInsn for T {
     ) -> LoadInsnResult<Option<(Insn, usize)>> {
         self.load_insn_inner(off, string_tab)
             .map_err(|e| LoadInsnError { off, e })
+    }
+
+    unsafe fn load_insn_unchecked<'a>(
+        &'a self,
+        off: usize,
+        string_tab: StringTab<'a>,
+    ) -> (Insn, usize) {
+        unsafe { self.load_insn_inner_unchecked(off, string_tab) }
     }
 }

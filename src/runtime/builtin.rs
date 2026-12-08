@@ -63,6 +63,17 @@ impl<'a> Builtin<'a> {
         .into_opnd())
     }
 
+    pub unsafe fn sexp_unchecked(&mut self, nargs: u32) -> Opnd {
+        let args = unsafe { self.rt.op_stack().pop_n_unchecked((nargs + 1) as usize) };
+        Value::Ptr(unsafe {
+            Bsexp(
+                args.cast(),
+                Value::Int((nargs + 1) as isize).into_opnd().raw() as Aint,
+            ) as usize
+        })
+        .into_opnd()
+    }
+
     pub fn array(&mut self, nargs: u32) -> Result<Opnd, BuiltinVariadicError> {
         let args = self
             .rt
@@ -72,6 +83,13 @@ impl<'a> Builtin<'a> {
         Ok(Opnd::from_raw(unsafe {
             Barray(args, Value::Int(nargs as isize).into_opnd().raw() as Aint) as isize
         }))
+    }
+
+    pub unsafe fn array_unchecked(&mut self, nargs: u32) -> Opnd {
+        let args = unsafe { self.rt.op_stack().pop_n_unchecked(nargs as usize) };
+        Opnd::from_raw(unsafe {
+            Barray(args, Value::Int(nargs as isize).into_opnd().raw() as Aint) as isize
+        })
     }
 
     pub fn closure(&mut self, nargs: usize) -> Result<Opnd, BuiltinVariadicError> {
@@ -84,6 +102,12 @@ impl<'a> Builtin<'a> {
         Ok(Opnd::from_raw(unsafe {
             Bclosure(args, nargs.raw() as Aint) as isize
         }))
+    }
+
+    pub unsafe fn closure_unchecked(&mut self, nargs: usize) -> Opnd {
+        let args = unsafe { self.rt.op_stack().pop_n_unchecked(nargs) };
+        let nargs = Value::Int(nargs as isize).into_opnd();
+        Opnd::from_raw(unsafe { Bclosure(args, nargs.raw() as Aint) as isize })
     }
 
     pub fn elem(&mut self, ptr: Opnd, ind: Opnd) -> Opnd {
