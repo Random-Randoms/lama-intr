@@ -23,7 +23,12 @@ If you have `dos2unix` and `lamac` 1.3 installed, you can verify bytecode interp
 cargo build 
 
 cd test
+
+# base version
 bash test.sh
+
+# verified version
+bash test.sh --verified
 ```
 
 ### Analyzer
